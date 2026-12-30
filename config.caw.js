@@ -14,7 +14,7 @@ export const minConstructVersion = "r450";
 export const author = "SalmanShh";
 export const website = "https://www.construct.net";
 export const documentation = "https://www.construct.net";
-export const description = "Interactive 2D water for Sprites and Tiled Backgrounds with ripples, auto-waves, Physics splashes, buoyancy controls, and live surface queries.";
+export const description = "Interactive 2D water for Sprites and Tiled Backgrounds with ripples, auto-waves, Physics splashes, and expressions to float objects on the surface.";
 export const category = ADDON_CATEGORY.GENERAL;
 
 export const hasDomside = false;
@@ -39,17 +39,12 @@ export const files = {
 
 // categories that are not filled will use the folder name
 export const aceCategories = {
-  Simulation_Control: "Simulation Control",
-  Mesh_Control: "Mesh Control",
-  Wave_Control: "Wave Control",
-  Physics_Splash_Settings: "Splash Physics Settings",
-  Surface_Query: "Surface Query",
+  Water: "Water",
+  Auto_Waves: "Auto-waves",
+  Physics_Splashes: "Physics splashes",
   Performance: "Performance",
-  Events: "Events",
-  State_Checks: "State Checks",
-  Mesh_State: "Mesh State",
-  Simulation_State: "Simulation State",
-  Impact_Context: "Impact Context",
+  // Superseded ACEs. Never delete or rename them: existing projects use them.
+  Deprecated: "Deprecated",
 };
 
 export const info = {
@@ -88,130 +83,124 @@ export const info = {
   },
 };
 
+// Projects store these by id, so ids must never change. The order must match the
+// destructuring in the constructor of src/runtime/instance.js. Do not add
+// PROPERTY_TYPE.GROUP: Construct only supports groups in plugins, and selecting an
+// object whose behavior has one crashes the editor.
 export const properties = [
-  // ── Liquid Physics (indices 0–2) ──────────────────────────────────────────
+  {
+    type: PROPERTY_TYPE.CHECK,
+    id: "enabled",
+    name: "Enabled",
+    desc: "Turn the water on or off. While off, the surface freezes and uses almost no CPU.",
+    options: { initialValue: true },
+  },
   {
     type: PROPERTY_TYPE.FLOAT,
     id: "tension",
     name: "Tension",
-    desc: "Spring stiffness pulling each column toward its rest height. Low values produce slow, wide waves. High values produce tight, fast ripples.",
+    desc: "How springy the surface is. Low is slow and heavy, high is fast and tight. Usually 0.005 to 0.1.",
     options: { initialValue: 0.025 },
   },
   {
     type: PROPERTY_TYPE.FLOAT,
     id: "dampening",
     name: "Dampening",
-    desc: "Energy decay per tick. High values produce thick, viscous water. Low values allow long oscillation.",
+    desc: "How quickly the water calms down. Low keeps moving for longer, high is thick like honey or lava. Usually 0.005 to 0.1.",
     options: { initialValue: 0.025 },
   },
   {
     type: PROPERTY_TYPE.FLOAT,
     id: "spread",
     name: "Spread",
-    desc: "Lateral propagation rate between adjacent columns. Controls how fast a disturbance travels horizontally.",
+    desc: "How fast ripples travel sideways, from 0 to 0.5.",
     options: { initialValue: 0.25 },
   },
-
-  // ── Mesh (indices 3–4) ────────────────────────────────────────────────────
   {
-    type: PROPERTY_TYPE.INTEGER,
-    id: "meshColumns",
-    name: "Mesh Columns",
-    desc: "Number of simulation columns and mesh control points on the top row. Minimum 2, clamped at init. Can be changed at runtime via SetMeshColumns.",
-    options: { initialValue: 64, minValue: 2 },
-  },
-  {
-    type: PROPERTY_TYPE.INTEGER,
-    id: "meshRows",
-    name: "Mesh Rows",
-    desc: "Number of mesh rows. Only row 0 (the top edge) is deformed by the simulation. Minimum 2, clamped at init.",
-    options: { initialValue: 2, minValue: 2 },
+    type: PROPERTY_TYPE.FLOAT,
+    id: "maxWaveHeight",
+    name: "Max wave height",
+    desc: "The furthest the surface can move up or down, in pixels. Stops big splashes from spiking. 0 means no limit. With auto-waves on, use at least their magnitude.",
+    options: { initialValue: 0, minValue: 0 },
   },
 
-  // ── Auto-Waves (indices 5–8) ──────────────────────────────────────────────
   {
     type: PROPERTY_TYPE.CHECK,
     id: "autoWaves",
-    name: "Enable Auto-Waves",
-    desc: "Continuously drives sinusoidal surface motion without any ApplyForce calls. When enabled, idle detection is bypassed.",
+    name: "Auto-waves",
+    desc: "Make waves roll across the surface all the time, without any events.",
     options: { initialValue: false },
   },
   {
     type: PROPERTY_TYPE.INTEGER,
-    id: "waveLength",
-    name: "Wave Length",
-    desc: "Spatial wavelength of auto-waves in pixels.",
-    options: { initialValue: 150 },
+    id: "magnitude",
+    name: "Wave magnitude",
+    desc: "Height of the waves, in pixels. Spread flattens waves, so if they look too low, raise this or lower Spread.",
+    options: { initialValue: 20 },
   },
   {
     type: PROPERTY_TYPE.FLOAT,
     id: "period",
-    name: "Period",
-    desc: "Time in seconds for one full auto-wave cycle. Setting to 0 freezes phase accumulation.",
+    name: "Wave period",
+    desc: "Time for one wave to pass, in seconds. Lower is faster, 0 freezes the waves.",
     options: { initialValue: 2 },
   },
   {
     type: PROPERTY_TYPE.INTEGER,
-    id: "magnitude",
-    name: "Magnitude",
-    desc: "Amplitude of auto-waves in pixels above the rest surface.",
-    options: { initialValue: 2 },
+    id: "waveLength",
+    name: "Wave length",
+    desc: "Distance from one wave to the next, in pixels. Longer waves also look higher.",
+    options: { initialValue: 400 },
   },
 
-  // ── Physics Auto-Force (indices 9–11) ─────────────────────────────────────
   {
     type: PROPERTY_TYPE.CHECK,
     id: "autoPhysicsForce",
-    name: "Auto Physics Splash",
-    desc: "When enabled, automatically applies a splash impulse when a Physics-behavior instance overlaps the water object. You can exclude specific instances from auto-splash with the ClearInstanceSplashSetting action.",
+    name: "Physics splashes",
+    desc: "Splash automatically when an object with the Physics behavior enters the water. To leave an object out, set its splash strength to 0 with the Set object splash action.",
     options: { initialValue: true },
   },
   {
     type: PROPERTY_TYPE.FLOAT,
     id: "physicsForceMultiplier",
-    name: "Physics Splash Force Multiplier",
-    desc: "Scales the impacting instance's velocityY to a splash force magnitude.",
+    name: "Splash strength",
+    desc: "How hard Physics objects splash. The falling speed is multiplied by this.",
     options: { initialValue: 0.05 },
   },
   {
     type: PROPERTY_TYPE.INTEGER,
     id: "physicsSurfaceRadius",
-    name: "Physics Splash Surface Radius",
-    desc: "Horizontal splash radius in pixels for Physics auto-impacts.",
+    name: "Splash radius",
+    desc: "How far each splash reaches to either side, in pixels.",
     options: { initialValue: 20 },
   },
 
-  // ── Performance (indices 12–13) ───────────────────────────────────────────
   {
-    type: PROPERTY_TYPE.FLOAT,
-    id: "idleThreshold",
-    name: "Idle Threshold",
-    desc: "Maximum absolute column speed below which the simulation is considered at rest and ticking halts. 0 disables idle detection. Isn't used when Auto-Waves is enabled.",
-    options: { initialValue: 0.01 },
+    type: PROPERTY_TYPE.INTEGER,
+    id: "meshColumns",
+    name: "Mesh columns",
+    desc: "Surface detail. More columns are smoother but use more CPU. Fewer columns also flatten waves and carry ripples further. At least 2.",
+    options: { initialValue: 64, minValue: 2 },
+  },
+  {
+    type: PROPERTY_TYPE.INTEGER,
+    id: "meshRows",
+    name: "Mesh rows",
+    desc: "Vertical mesh detail. Only the top row moves, so 2 is enough for most projects.",
+    options: { initialValue: 2, minValue: 2 },
   },
   {
     type: PROPERTY_TYPE.INTEGER,
     id: "spreadPassCount",
-    name: "Spread Pass Count",
-    desc: "Number of lateral spread iterations per tick. Min 1, max 16. Reduce for background water.",
+    name: "Spread passes",
+    desc: "How many times ripples spread each step, from 1 to 16. Lower uses less CPU, good for background water.",
     options: { initialValue: 7, minValue: 1, maxValue: 16 },
   },
-
-  // ── Enabled (index 14) ────────────────────────────────────────────────────
-  {
-    type: PROPERTY_TYPE.CHECK,
-    id: "enabled",
-    name: "Enabled",
-    desc: "Whether the water behavior is active. When disabled, the simulation is paused.",
-    options: { initialValue: true },
-  },
-
-  // ── Limits (index 15) ─────────────────────────────────────────────────────
   {
     type: PROPERTY_TYPE.FLOAT,
-    id: "maxWaveHeight",
-    name: "Max Wave Height",
-    desc: "Caps how far the surface may displace from rest, in pixels, in either direction (peak height and trough depth). Prevents extreme spikes from large splash forces. Set to 0 to disable the cap. If using Auto-Waves, set this to 0 or to at least the wave Magnitude to avoid clipping the waves flat.",
-    options: { initialValue: 0, minValue: 0 },
+    id: "idleThreshold",
+    name: "Idle threshold",
+    desc: "Water moving slower than this goes to sleep to save CPU. 0 means it never sleeps. Not used while auto-waves or Physics splashes are on.",
+    options: { initialValue: 0.01 },
   },
 ];

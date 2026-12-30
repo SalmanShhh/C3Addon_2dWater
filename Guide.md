@@ -1,6 +1,6 @@
 # 2DWater — Water Behavior Guide
 
-**2DWater** is a Construct 3 behavior that turns any **Tiled Background** or **Sprite** object into an interactive liquid surface. It deforms the object's mesh in real time using a spring-damper simulation: each point along the top edge of the object is an independent spring that bounces, decays, and pushes energy to its neighbours. The result is rippling, splashing water that responds to `ApplyForce` calls, automatic Physics-behavior collision detection, or continuous sinusoidal auto-waves.
+**2DWater** is a Construct 3 behavior that turns any **Tiled Background** or **Sprite** into water with a moving surface. Splash it with one action, let Physics objects splash it by themselves, or turn on auto-waves for water that never stops rolling. Expressions tell you where the surface is, so other objects can float on it.
 
 ---
 
@@ -11,7 +11,7 @@
 3. [Properties Reference](#3-properties-reference)
 4. [Simulation Physics](#4-simulation-physics)
 5. [Auto-Waves](#5-auto-waves)
-6. [Physics Splash Settings](#6-physics-splash-settings)
+6. [Physics Splashes](#6-physics-splashes)
 7. [Mesh Control](#7-mesh-control)
 8. [Performance & Idle Detection](#8-performance--idle-detection)
 9. [Actions Reference](#9-actions-reference)
@@ -23,6 +23,7 @@
 15. [C3 Debugger](#15-c3-debugger)
 16. [Scripting (C3 Script / JavaScript)](#16-scripting-c3-script--javascript)
 17. [Tips and Common Mistakes](#17-tips-and-common-mistakes)
+18. [Upgrading from Earlier Versions](#18-upgrading-from-earlier-versions)
 
 ---
 
@@ -36,9 +37,9 @@ Creating believable water in Construct 3 normally involves either hand-animated 
 
 - **One behavior, one surface.** Each instance of the behavior manages exactly one host object, and only one 2DWater behavior can be attached to any given object. Attach the behavior to as many separate water objects as you need.
 - **Mesh deformation is bounds-driven.** The behavior writes mesh points against the host object's current bounding box every tick. Moving or resizing the host moves the water with it; there is no separate helper object to keep in sync.
-- **Idle detection is conditional.** The behavior can stop calling `_tick()` when the surface settles, but only while both **auto-waves** and **auto-splash** are disabled. Any manual force wakes it again, and enabling either continuous system keeps it ticking.
-- **Physics auto-splash is optional.** The Physics collision scan is controlled by the **Auto Physics Force** property and the **Set physics auto-splash enabled** action. It defaults on, but for purely decorative water you will usually want it off so idle shutdown can sleep the behavior.
-- **Physics splash settings use layered overrides.** Automatic Physics values resolve in this order: **one instance override** → **object type default** → **water default**. This lets you keep one global setup while still making heavy rocks, light coins, or one boss object behave differently.
+- **Water goes to sleep.** When the surface settles, the behavior stops working until the next splash, which saves CPU. This only happens while both **Auto-waves** and **Physics splashes** are off.
+- **Physics splashes are optional.** They are on by default. For purely decorative water, turn them off so the water can go to sleep.
+- **Objects can have their own splash.** Picked instances use their own setting first, then the setting of their object, then the default **Splash strength** and **Splash radius**.
 
 ### Key concepts at a glance
 
@@ -48,16 +49,15 @@ Creating believable water in Construct 3 normally involves either hand-animated 
 | **Tension** | Spring stiffness — how hard each column pulls back toward its rest position. |
 | **Dampening** | Energy decay — how quickly oscillation dies down. Think viscosity. |
 | **Spread** | Lateral propagation rate — how fast a disturbance travels horizontally to neighbouring columns. |
-| **Auto-Wave** | A continuous sinusoidal target applied to every column, producing ambient wave motion without any `ApplyForce` calls. |
-| **Force Multiplier** | How strongly an automatic Physics hit disturbs the water. This scales the incoming vertical velocity into a wave force. |
-| **Surface Radius** | How wide an automatic Physics splash spreads across the surface. |
-| **Override Order** | One instance override first, then object type default, then water default. |
+| **Auto-waves** | Waves that roll across the surface all the time, without any events. |
+| **Splash strength** | How hard Physics objects splash. Their falling speed is multiplied by this. |
+| **Splash radius** | How far a splash reaches to either side. |
 | **Physics Overlap** | The overlap check between a Physics object and the water object's bounds that triggers an automatic splash. |
 
 ### Scenarios where this addon excels
 
-- **Decorative background water** — rivers, lakes, or ocean panels that either ripple on their own using auto-waves or sleep completely with auto-splash disabled when untouched.
-- **Interactive platformer puddles** — a player lands, and the puddle responds with a splash that radiates outward. Feed the player's bounding-box X to `ApplyForce` on collision.
+- **Decorative background water** — rivers, lakes, or ocean panels that either ripple on their own using auto-waves or sleep while Physics splashes are off.
+- **Interactive platformer puddles** — a player lands, and the puddle responds with a splash that radiates outward. Use the **Splash** action at the player's X.
 - **Falling objects** — any Physics-behavior object (a rock, a crate, a fish) that hits the water surface automatically triggers a splash sized by its vertical velocity. No event sheet code required.
 - **Lava / acid / goo** — tweak tension and dampening for heavy, slow-moving surfaces rather than water. The physics model is material-agnostic.
 - **Surface tracking** — the `SurfaceY` expression returns the live world-Y of the water at any X coordinate. Attach floating objects, draw buoyancy sprites, or test whether a character is submerged.
@@ -80,7 +80,7 @@ Creating believable water in Construct 3 normally involves either hand-animated 
 
 The water starts flat. Every column begins aligned to the top edge of the host object when the mesh is created. For most setups you do not need to do anything else.
 
-> **Tip:** If you resize or scale the host at runtime, the written mesh points already follow the current bounding box automatically. Use `Set Mesh Columns` or `Set Mesh Rows` only when you want a different simulation density, not just because the object changed size.
+> **Tip:** If you resize or scale the host at runtime, the written mesh points already follow the current bounding box automatically. Use **Set performance property** (Mesh columns) only when you want a different simulation density, not just because the object changed size.
 
 ### Step 3 — Your first splash
 
@@ -88,43 +88,46 @@ Add this to the event sheet to make the water respond when the player lands:
 
 ```
 Event: Player → On landed (Platform behavior)
-  Action: Water → ApplyForce -> Player.X, -80, 40
-  // Negative force = push down; positive = push up.
-  // Radius of 40 pixels spreads the splash over roughly two body-widths.
+  Action: Water → Splash -> X: Player.X, Strength: 40, Radius: 40
+  // Positive strength pushes the surface down, negative pushes it up.
 ```
 
 ### Step 4 — Verify it looks right
 
-Run the project. The water should dip at the player's X position and then ripple outward and decay. If the ripples die too fast, reduce **Dampening**. If they feel stiff and choppy, reduce **Tension**. If the wave barely spreads, increase **Spread** or **Spread Pass Count**.
+Run the project. The water should dip at the player's X position, then ripple outward and calm down. If the ripples die too fast, reduce **Dampening**. If they feel stiff, reduce **Tension**. If they barely travel, increase **Spread** or **Spread passes**.
 
-### Step 5 — (Optional) Enable auto-waves for ambient motion
+### Step 5 — (Optional) Turn on auto-waves
 
-Check **Enable Auto-Waves** in the Properties Bar to add continuous background oscillation. Adjust **Wave Length**, **Period**, and **Magnitude** to taste.
+Tick **Auto-waves** in the Properties Bar to make waves roll across the water all the time. Adjust **Wave magnitude**, **Wave period** and **Wave length** to taste.
+
+### See it working
+
+Open `examples/2D Water Feature Tour.c3p` in Construct 3. Each layout shows one feature with a few commented events: splashes, auto-waves, floating objects, Physics splashes, splash per object, water feel, Physics floating and performance.
 
 ---
 
 ## 3. Properties Reference
 
-All properties can be read from the Properties Bar and changed at runtime via their corresponding `Set…` actions.
+| Property | Default | Description |
+|---|---|---|
+| **Enabled** | on | Turns the water on or off. While off, the surface freezes and uses almost no CPU. |
+| **Tension** | `0.025` | How springy the surface is. Low (0.005–0.015) is slow and heavy, high (0.05+) is fast and tight. |
+| **Dampening** | `0.025` | How quickly the water calms down. Low keeps moving for longer, above 0.1 is thick like honey or lava. |
+| **Spread** | `0.25` | How fast ripples travel sideways, from 0 to 0.5. Higher values can make the water unstable. |
+| **Max wave height** | `0` | The furthest the surface can move up or down, in pixels. Stops big splashes from spiking. `0` means no limit. |
+| **Auto-waves** | off | Makes waves roll across the surface all the time, without any events. |
+| **Wave magnitude** | `20` | Height of the auto-waves, in pixels, before **Spread** flattens them. See [Auto-Waves](#5-auto-waves). |
+| **Wave period** | `2` | Time for one wave to pass, in seconds. Lower is faster, `0` freezes the waves. |
+| **Wave length** | `400` | Distance from one wave to the next, in pixels. |
+| **Physics splashes** | on | Objects with the Physics behavior splash automatically when they enter the water. |
+| **Splash strength** | `0.05` | How hard Physics objects splash. Their falling speed is multiplied by this. |
+| **Splash radius** | `20` | How far each Physics splash reaches to either side, in pixels. |
+| **Mesh columns** | `64` | Surface detail. More columns are smoother but use more CPU. At least 2. |
+| **Mesh rows** | `2` | Vertical mesh detail. Only the top row moves, so 2 is enough for most projects. |
+| **Spread passes** | `7` | How many times ripples spread each step, from 1 to 16. Lower uses less CPU. |
+| **Idle threshold** | `0.01` | Water moving slower than this goes to sleep to save CPU. `0` means it never sleeps. |
 
-| Property | Type | Default | Description |
-|---|---|---|---|
-| **Tension** | Float | `0.025` | Spring stiffness. Low values (0.005–0.015) produce slow, wide waves. High values (0.05+) produce tight, fast ripples. |
-| **Dampening** | Float | `0.025` | Energy decay per tick. Near-zero values let ripples ring for a long time. Values above 0.1 produce thick, viscous movement. |
-| **Spread** | Float | `0.25` | Fraction of height difference transferred to neighbours each spread pass. Range 0–0.5; values above 0.5 can cause instability. |
-| **Mesh Columns** | Integer | `64` | Number of simulated columns (minimum 2). Higher = smoother surface. Each column is one spring. |
-| **Mesh Rows** | Integer | `2` | Number of mesh rows. Only row 0 (the top edge) is deformed. Minimum 2. Increase for perspective effects. |
-| **Enable Auto-Waves** | Check | `false` | Continuously drives sinusoidal surface motion. Bypasses idle detection while active. |
-| **Wave Length** | Integer | `150` | Spatial wavelength of auto-waves in pixels. Smaller = more peaks visible across the surface. |
-| **Period** | Float | `2` | Duration in seconds of one full auto-wave cycle. Smaller = faster oscillation. `0` freezes phase. |
-| **Magnitude** | Integer | `2` | Amplitude of auto-waves in pixels above the rest position. |
-| **Auto Physics Force** | Check | `true` | When checked, Physics-behavior objects that overlap the water object automatically cause a splash. In the event sheet, the matching action is labeled **Set physics auto-splash enabled**. While enabled, idle shutdown is bypassed so the collision scan can keep running. |
-| **Physics Force Multiplier** | Float | `0.05` | Base automatic splash strength. It scales the impacting object's vertical velocity when no object-type or one-instance override is set. |
-| **Physics Surface Radius** | Integer | `20` | Base automatic splash width in pixels when no object-type or one-instance override is set. |
-| **Idle Threshold** | Float | `0.01` | Maximum column speed (px/tick) at which the simulation is considered at rest. `0` disables idle detection entirely. |
-| **Spread Pass Count** | Integer | `7` | Spread iterations per tick. More passes = disturbances travel farther per frame. Clamped 1–16. |
-| **Enabled** | Check | `true` | Whether the water behavior is active. When disabled, the simulation is paused and ticking stops. |
-| **Max Wave Height** | Float | `0` | Caps how far the surface may displace from rest, in pixels, in **both** directions (peak height and trough depth). Prevents extreme spikes from large splash forces. `0` disables the cap. If using auto-waves, set this to `0` or at least the wave **Magnitude** to avoid clipping the waves flat. |
+To change these while the game runs, use **Set water property**, **Set wave property**, **Set splash property** and **Set performance property**. Each one has a dropdown to choose the property.
 
 ---
 
@@ -154,25 +157,24 @@ After both passes, the mesh points are written to the C3 world, and the renderer
 | Waves ring for a long time | Decrease Dampening |
 | Ripples are fast and tight | Increase Tension |
 | Ripples are slow and rolling | Decrease Tension |
-| Disturbance stays localised | Decrease Spread or Spread Pass Count |
-| Disturbance travels far | Increase Spread or Spread Pass Count |
+| Disturbance stays localised | Decrease Spread or Spread passes |
+| Disturbance travels far | Increase Spread or Spread passes |
 | Thick lava / oil feel | High Dampening (0.08+), Low Tension (0.005–0.01), Low Spread |
 | Choppy sea | High Tension (0.05+), Low Dampening (0.005–0.01), High Spread |
 
-### Applying a force manually
+### Making a splash
 
 ```
 Event: Mouse → On left button clicked
-  Action: Water → ApplyForce -> Mouse.X, -60, 30
-  // Clicks the surface down with a 30px radius splash.
-  // Negative force = downward displacement → wave rises back up.
+  Action: Water → Splash -> Mouse.X, 30, 30
+  // Pushes the surface down at the mouse, 30 pixels to each side.
 ```
 
-The `force` parameter is added directly to the column velocities at the impact position. Negative values push the surface down (which then rebounds up); positive values push it up. Typical usable ranges are ±20 to ±200 depending on your Tension setting.
+**Strength** is how hard the surface is pushed. Positive pushes it down, like something landing, and negative pushes it up, like something surfacing. With the default settings the dip is roughly as many pixels deep as the strength, so 5 to 50 suits most games.
 
 ### Capping surface displacement (Max Wave Height)
 
-A single large impulse — a heavy Physics object hitting fast, or a big manual `ApplyForce` — can drive one column far past the rest of the surface, producing a tall, narrow spike that shoots above the water body. The **Max Wave Height** property (and the matching **Set max wave height** action) caps how far any column may move from rest, in **both** directions (peak height above the surface and trough depth below it). When a column reaches the cap, the extra velocity still pushing it further is discarded, so energy does not keep building against the limit and ring.
+A single large impulse — a heavy Physics object hitting fast, or a strong **Splash** action — can drive one column far past the rest of the surface, producing a tall, narrow spike that shoots above the water body. The **Max Wave Height** property (and the matching **Set water property** action) caps how far any column may move from rest, in **both** directions (peak height above the surface and trough depth below it). When a column reaches the cap, the extra velocity still pushing it further is discarded, so energy does not keep building against the limit and ring.
 
 `0` disables the cap (the default). Any positive value is the maximum displacement in pixels.
 
@@ -180,7 +182,7 @@ A single large impulse — a heavy Physics object hitting fast, or a big manual 
 
 ```
 Event: Start of layout
-  Action: Water → Set max wave height -> 40
+  Action: Water → Set water property -> Max wave height, 40
   // No column can rise more than 40px above (or sink 40px below) the rest surface,
   // even on a hard splash. Splashes stay lively but never spike off the top.
 ```
@@ -189,21 +191,21 @@ Event: Start of layout
 
 ```
 Event: Boss slams into the pool
-  Action: Water → Set max wave height -> 120
+  Action: Water → Set water property -> Max wave height, 120
   // Allow a dramatic, tall splash for this one big moment.
 
 Event: Boss fight ends
-  Action: Water → Set max wave height -> 40
+  Action: Water → Set water property -> Max wave height, 40
   // Back to a controlled surface. Lowering the cap trims any current spike immediately.
 ```
 
-**Combining it with Physics auto-splash** (the common case for the spike problem):
+**Combining it with Physics splashes** (the common case for the spike problem):
 
 ```
 Event: Start of layout
-  Action: Water → Set physics auto-splash enabled -> true
-  Action: Water → Set default splash setting -> Force multiplier, 0.5
-  Action: Water → Set max wave height -> 50
+  Action: Water → Set Physics splashes enabled -> true
+  Action: Water → Set splash property -> Strength, 0.05
+  Action: Water → Set water property -> Max wave height, 50
   // Heavy, fast objects still splash, but the cap stops a fast impact from launching
   // a single column far above the surface.
 ```
@@ -220,7 +222,7 @@ C3's mesh system requires a minimum of 2 rows. The simulation only deforms **row
 
 ## 5. Auto-Waves
 
-Auto-waves continuously drive sinusoidal oscillation on the surface without any `ApplyForce` calls. This is ideal for ambient water that needs to look alive without game logic involvement.
+Auto-waves continuously drive sinusoidal oscillation on the surface without any events. This is ideal for ambient water that needs to look alive without game logic involvement.
 
 ### How the phase works
 
@@ -234,19 +236,23 @@ Each column's target position oscillates independently based on its position alo
 
 ### Enabling auto-waves
 
-Check **Enable Auto-Waves** in Properties Bar, or at runtime:
+Tick **Auto-waves** in the Properties Bar, or turn them on while the game runs:
 
 ```
 Event: Start of layout
   Action: Water → Set auto-waves enabled -> true
-  Action: Water → Set magnitude -> 4
-  Action: Water → Set period -> 1.5
-  Action: Water → Set wave length -> 200
+  Action: Water → Set wave property -> Magnitude, 20
+  Action: Water → Set wave property -> Period, 1.5
+  Action: Water → Set wave property -> Wave length, 400
 ```
+
+### If the waves look too low
+
+**Spread** pulls neighbouring columns together, so it flattens auto-waves: the waves you see are lower than the magnitude you set. Short waves and fewer mesh columns are flattened the most. For big, clear waves, set **Spread** to about `0.05` and **Spread passes** to `3`, or raise **Wave magnitude** and **Wave length**.
 
 ### Interaction with manual forces
 
-Auto-waves and manual `ApplyForce` are additive. You can have auto-waves running as a base layer while still triggering splashes. The spring-damper continues to apply dampening to the difference from the sinusoidal target, so the extra energy from a splash decays naturally on top of the wave motion.
+Auto-waves and splashes add together. You can have auto-waves running as a base layer while still triggering splashes. The spring-damper continues to apply dampening to the difference from the sinusoidal target, so the extra energy from a splash decays naturally on top of the wave motion.
 
 ### Bypassing idle detection
 
@@ -260,105 +266,70 @@ Event: Button clicked "Calm water"
 
 ---
 
-## 6. Physics Splash Settings
+## 6. Physics Splashes
 
-The **Physics Splash Settings** category covers the automatic Physics splash system. It watches all Physics-behavior objects in the layout. When one overlaps the water object, the behavior automatically computes a splash force from the object's vertical velocity and calls `ApplyForce` internally. In the event sheet, the numeric splash setters are grouped behind a **Setting** parameter with the choices **Force multiplier** and **Surface radius**, plus a separate **Set physics auto-splash enabled** toggle action.
+While **Physics splashes** is on, any object with the Physics behavior splashes when it enters the water. You don't need any events.
 
-### Collision check
-
-An object is considered to have entered the water when its bounding box overlaps the water object's bounds on the current tick but did not overlap them on the previous tick.
-
-### Force calculation
+An object enters the water when its bounding box starts overlapping the water's bounding box. The strength of the splash is:
 
 ```
-force = physics.velocityY × physicsForceMultiplier
+strength = falling speed × Splash strength
 ```
 
-A typical falling rock might have `velocityY ≈ 300 px/s`. With `physicsForceMultiplier = 0.5` the force applied is `150`. In practice, the multiplier used here is the currently resolved value after applying the order **UID override → object-type value → water default**. Tune the value until splashes feel proportional to the object's visual weight.
+A rock falling at 300 pixels per second with a **Splash strength** of `0.05` makes a splash of strength 15.
 
-### Three levels of splash settings
-
-Physics splash settings can be configured at three levels:
-
-1. **Water default** — applies to everything unless something more specific overrides it.
-2. **Object type default** — applies to all instances of one object type.
-3. **One instance override** — applies to one exact UID.
-
-The runtime always resolves them in this order:
-
-```
-one instance override → object type default → water default
-```
-
-This means you can set a general rule for all crates, then override one special crate without affecting the rest.
-
-### Enabling and listening to impacts
+### Changing all splashes
 
 ```
 Event: Start of layout
-  Action: Water → Set physics auto-splash enabled -> true
-  Action: Water → Set default splash setting -> Force multiplier, 0.5
-  Action: Water → Set default splash setting -> Surface radius, 30
-
-Event: Water → On Physics impact (UID filter: 0)
-  // Fires once per object per new overlap with the water.
-  // UID filter 0 = any object.
-  Action: SplashParticles → Spawn at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
-  Action: DebugText → Set text -> "Impact! Force=" & Water.ImpactForce
+  Action: Water → Set splash property -> Strength, 0.08
+  Action: Water → Set splash property -> Radius, 30
 ```
 
-### Setting values for one object type
+### Giving an object its own splash
 
-Use the object-type actions when every instance of the same object class should use the same Physics splash settings.
+**Set object splash** makes heavy objects splash more and light ones less. A strength of `0` means the object makes no splash.
 
 ```
 Event: Start of layout
-  Action: Water → Set object-type splash setting -> Rock, Force multiplier, 1.2
-  Action: Water → Set object-type splash setting -> Rock, Surface radius, 42
-  // All Rock instances now use a larger force multiplier and surface radius than the water default.
-
-Event: Heavy rock mode ends
-  Action: Water → Clear object-type splash setting -> Rock, Force multiplier
-  Action: Water → Clear object-type splash setting -> Rock, Surface radius
-  // Rock goes back to the water default values.
+  Action: Water → Set object splash -> Rock, Strength, 0.12, All instances
+  Action: Water → Set object splash -> Rock, Radius, 42, All instances
+  Action: Water → Set object splash -> Leaf, Strength, 0, All instances
 ```
 
-In the event sheet, these ACEs use an object picker, so you select the object type directly. In script, string names are still accepted and matched case-insensitively.
-
-### Setting values for one specific instance
-
-Use the UID actions when only one exact object should behave differently.
+**All instances** also covers instances created later. **Picked instances** changes only the instances picked by the event:
 
 ```
-Event: Boss crate is created
-  Action: Water → Set instance splash setting -> BossCrate.UID, Force multiplier, 2.0
-  Action: Water → Set instance splash setting -> BossCrate.UID, Surface radius, 60
-  // This exact crate gets custom Physics splash settings without affecting other crates.
-
-Event: Boss crate is defeated
-  Action: Water → Clear instance splash setting -> BossCrate.UID, Force multiplier
-  Action: Water → Clear instance splash setting -> BossCrate.UID, Surface radius
-  // The crate falls back to its object-type or water default values.
+Event: Crate → On created
+Condition: Crate → Is boss
+  Action: Water → Set object splash -> Crate, Strength, 0.2, Picked instances
 ```
 
-If the instance is destroyed, its UID override is cleaned up automatically the next time the behavior prunes dead instance entries.
-
-### Filtering by specific object
-
-Pass the object's UID to `OnPhysicsImpact` to react only to a particular instance:
+The object can be a family. If an object has several settings, the most specific one wins:
 
 ```
-Event: Water → On Physics impact (UID filter: Rock.UID)
-  Action: RockSplashEffect → Spawn
+picked instance → object → default (Splash strength and Splash radius)
 ```
 
-### What counts as a Physics object
+**Reset object splash** removes an object's own settings, so it uses the default again.
 
-The behavior scans **every object type** in the layout on each tick (when auto-splash is enabled) and checks whether the instance has a **Physics behavior** attached. Objects without a Physics behavior are skipped immediately. Instances that do have a Physics behavior reuse a cached behavior lookup by UID on later scans.
+### Reacting to a splash
 
-> **Important:** The scan covers all object types in the layout. For best performance, keep Auto Physics Force disabled when the water is off-screen or when no Physics objects are present.
+```
+Event: Water → On Physics splash (0)
+  // 0 means any object. Use a UID to react to one object only.
+  Action: System → Create object SplashParticles at (Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX))
+```
 
-> **Important:** The Properties Bar still uses the full names **Physics Force Multiplier** and **Physics Surface Radius**. In the event sheet, you change those through **Set default splash setting**, **Set object-type splash setting**, or **Set instance splash setting**, then choose **Force multiplier** or **Surface radius** in the **Setting** parameter.
+To do something with the object that made the splash, pick it with its own **Pick by unique ID** condition:
+
+```
+Event: Water → On Physics splash (0)
+Condition: Crate → Pick by unique ID (Water.2DWater.ImpactUID)
+  Action: Crate → Set opacity -> 60
+```
+
+> **Performance:** while Physics splashes are on, the water looks for Physics objects in the whole layout every tick. Turn them off for decorative or off-screen water.
 
 ---
 
@@ -374,17 +345,17 @@ Rows are rarely changed at runtime. The main reason to increase rows is if you w
 
 ```
 Event: Player enters shallow water area
-  Action: ShallowWater → Set mesh columns -> 16
+  Action: ShallowWater → Set performance property -> Mesh columns, 16
   // Wave state is linearly resampled — the ripple shape is preserved.
 ```
 
-Wave state (displacement and velocity of each column) is **linearly resampled** when you change the column count. This means existing ripples survive the resize without snapping or glitching. However, a rebuild is not cheap — do not call `SetMeshColumns` every tick.
+Wave state (displacement and velocity of each column) is **linearly resampled** when you change the column count. This means existing ripples survive the resize without snapping or glitching. However, a rebuild is not cheap — do not change mesh columns every tick.
 
 ### Changing rows at runtime
 
 ```
 Event: Cinematic begins
-  Action: Water → Set mesh rows -> 4
+  Action: Water → Set performance property -> Mesh rows, 4
   // Only the row count changes; columns and wave state are unaffected.
 ```
 
@@ -394,34 +365,34 @@ Event: Cinematic begins
 
 ### Idle detection
 
-When the surface settles, the behavior automatically stops ticking only while **auto-waves** and **auto-splash** are both disabled. Any manual force wakes it again. Enabling either auto-waves or auto-splash keeps the behavior ticking continuously.
+When the surface settles, the water goes to sleep, but only while **Auto-waves** and **Physics splashes** are both off. The next splash wakes it up.
 
 The **Idle Threshold** property controls how sensitive idle detection is. The default `0.01` px/tick is appropriate for most uses. Set to `0` to disable idle detection entirely (e.g. for physics-driven surfaces that must always be responsive).
 
 ```
 Event: Button "Freeze water"
-  Action: Water → Set idle threshold -> 0
+  Action: Water → Set performance property -> Idle threshold, 0
   // The simulation will now tick forever even when perfectly calm.
 
 Event: Button "Normal water"
-  Action: Water → Set idle threshold -> 0.01
+  Action: Water → Set performance property -> Idle threshold, 0.01
 ```
 
 ### Checking idle state from the event sheet
 
 ```
-Event: Water → Simulation is idle
+Event: Water → Is idle
   Action: WaterGlowEffect → Set opacity -> 0
   // Turn off an effect when water is static.
 ```
 
-### Spread pass count
+### Spread passes
 
 More spread passes per tick allow disturbances to travel farther within a single frame, which produces a smoother, more natural-looking propagation. Lower counts mean disturbances feel more "local" and die faster. For background water that never needs to propagate ripples far, dropping to 3–4 passes is a free performance saving.
 
 ```
 Event: Water is background (far layer)
-  Action: BgWater → Set spread pass count -> 3
+  Action: BgWater → Set performance property -> Spread passes, 3
   // Roughly halves the simulation cost vs. default of 7.
 ```
 
@@ -429,15 +400,15 @@ Event: Water is background (far layer)
 
 The water simulation now runs on a fixed timestep with configurable catch-up limits. This keeps wave behavior consistent across variable frame rates while still allowing you to tune how aggressively the behavior catches up after frame hitches.
 
-Use these two actions together:
+Use **Set performance property** with these two properties:
 
-- **Set fixed simulation step** controls simulation granularity in seconds (clamped to `1/240..1/15`).
-- **Set max simulation steps per tick** controls catch-up budget per frame (clamped to `1..20`).
+- **Simulation step** controls simulation granularity in seconds (clamped to `1/240..1/15`).
+- **Max simulation steps per tick** controls catch-up budget per frame (clamped to `1..20`).
 
 ```
 Event: Start of layout
-  Action: Water → Set fixed simulation step -> 0.0166667
-  Action: Water → Set max simulation steps per tick -> 8
+  Action: Water → Set performance property -> Simulation step, 0.0166667
+  Action: Water → Set performance property -> Max simulation steps per tick, 8
   // 60 Hz simulation with extra hitch recovery headroom.
 ```
 
@@ -447,12 +418,12 @@ Event: Start of layout
 
 For off-screen water, the biggest win is to disable every continuous system and force the surface to rest immediately. This removes both simulation work and Physics overlap scan work while the water is hidden.
 
-If you still want ambient motion while off-screen, use **Set off-screen auto-wave lightweight mode**. In that mode the behavior only advances wave phase and rebuilds the surface directly, skipping spring and spread simulation.
+If you still want ambient motion while off-screen, use **Set lightweight waves enabled**. In that mode the behavior only advances wave phase and rebuilds the surface directly, skipping spring and spread simulation.
 
-Trade-offs of phase-only mode:
+Trade-offs of lightweight waves:
 
 - Hidden ripple momentum does not continue simulating while the mode is active.
-- Manual `ApplyForce` dynamics are effectively bypassed while in phase-only mode.
+- Splashes are ignored while in this mode.
 - Best used only while the water is off-screen.
 
 Use a small hysteresis gap so the behavior does not rapidly toggle on/off near the viewport edge.
@@ -460,20 +431,20 @@ Use a small hysteresis gap so the behavior does not rapidly toggle on/off near t
 ```
 Event: Every 0.2 seconds
   Condition: Water is outside viewport + 200px margin
-  Action: Water → Set off-screen auto-wave lightweight mode -> true
-  Action: Water → Set physics auto-splash enabled -> false
-  Action: Water → Set spread pass count -> 2
-  Action: Water → Set fixed simulation step -> 0.0333333
-  Action: Water → Set max simulation steps per tick -> 2
+  Action: Water → Set lightweight waves enabled -> true
+  Action: Water → Set Physics splashes enabled -> false
+  Action: Water → Set performance property -> Spread passes, 2
+  Action: Water → Set performance property -> Simulation step, 0.0333333
+  Action: Water → Set performance property -> Max simulation steps per tick, 2
   // Keep auto-waves on if you want ambient continuity while hidden.
 
 Event: Every 0.2 seconds
   Condition: Water is inside viewport + 100px margin
-  Action: Water → Set off-screen auto-wave lightweight mode -> false
-  Action: Water → Set spread pass count -> 7
-  Action: Water → Set fixed simulation step -> 0.0166667
-  Action: Water → Set max simulation steps per tick -> 8
-  Action: Water → Set physics auto-splash enabled -> true
+  Action: Water → Set lightweight waves enabled -> false
+  Action: Water → Set performance property -> Spread passes, 7
+  Action: Water → Set performance property -> Simulation step, 0.0166667
+  Action: Water → Set performance property -> Max simulation steps per tick, 8
+  Action: Water → Set Physics splashes enabled -> true
   // Only re-enable auto-waves if this water body should be ambient.
 ```
 
@@ -483,7 +454,7 @@ Event: Every 0.2 seconds
 
 These presets are practical starting points. Apply them by state (near camera, far camera, hidden), not every tick.
 
-| Profile | Target use | Mesh Columns | Spread Pass Count | Fixed Sim Step | Max Sim Steps/Tick | Auto-Waves | Auto-Splash |
+| Profile | Target use | Mesh columns | Spread passes | Simulation step | Max simulation steps per tick | Auto-waves | Physics splashes |
 |---|---|---:|---:|---:|---:|---|---|
 | **Cinematic** | Foreground, gameplay-critical water | 64–128 | 8–12 | `1/60` | 8–12 | Optional | On |
 | **Balanced** | Typical visible gameplay water | 32–64 | 4–8 | `1/60` | 4–8 | Optional | On near player |
@@ -495,54 +466,37 @@ When switching to hidden state, always pair profile changes with `Flatten Surfac
 
 ## 9. Actions Reference
 
-### Simulation Control
+### Water
 
 | Action | Description |
 |---|---|
-| **Set enabled** `(enabled)` | Enables or disables the water behavior. When disabled, the simulation is paused and ticking stops. Scriptable: `water.enabled = true/false` or `water.SetEnabled(true/false)`. |
-| **Flatten Surface** `(percentage)` | Instantly removes part of the current disturbance. `50` halves the current wave height and velocity; `100` fully resets all columns to the flat rest height and clears their velocity. |
-| **Set Tension** `(value)` | Changes spring stiffness. Low = slow rolling waves. High = tight fast ripples. |
-| **Set Dampening** `(value)` | Changes energy decay. Low = long-ringing waves. High = quick-dying ripples. |
-| **Set Spread** `(value)` | Changes lateral propagation rate. Controls how far a disturbance travels sideways. |
+| **Splash** `(X, Strength, Radius)` | Makes a splash anywhere along the surface. Works with any object, no Physics needed. Positive strength pushes down, negative pushes up. |
+| **Flatten surface** `(Percentage)` | Instantly calms the water. `100` makes it completely flat, `50` halves the waves. |
+| **Set enabled** `(Enabled)` | Turns the water on or off. While off, the surface freezes. |
+| **Set water property** `(Property, Value)` | Changes **Tension**, **Dampening**, **Spread** or **Max wave height**. |
 
-### Mesh Control
-
-| Action | Description |
-|---|---|
-| **Set Mesh Columns** `(columns)` | Rebuilds the mesh with a new column count. Wave state is resampled. Minimum 2. Avoid calling every tick. |
-| **Set Mesh Rows** `(rows)` | Rebuilds the mesh with a new row count. Minimum 2. Only the top row is deformed. |
-
-### Wave Control
+### Auto-waves
 
 | Action | Description |
 |---|---|
-| **Set Auto-Waves Enabled** `(enabled)` | Turns continuous sinusoidal wave motion on or off. |
-| **Set Wave Length** `(pixels)` | Changes the spatial wavelength of auto-waves. |
-| **Set Period** `(seconds)` | Changes how long one auto-wave cycle takes. `0` freezes the wave. |
-| **Set Magnitude** `(pixels)` | Changes the peak amplitude of auto-waves. |
-| **Set max wave height** `(maxWaveHeight)` | Caps surface displacement from rest, in pixels, in both directions. `0` disables the cap. Lowering the cap trims any current spike immediately. Prevents extreme spikes from large splash forces. |
+| **Set auto-waves enabled** `(Enabled)` | Turns the rolling waves on or off. |
+| **Set wave property** `(Property, Value)` | Changes **Magnitude** (pixels), **Period** (seconds) or **Wave length** (pixels). |
 
-### Physics Splash Settings
+### Physics splashes
 
 | Action | Description |
 |---|---|
-| **Apply splash force** `(x, force, radius)` | Pushes the surface up or down at a world X position. Does not require any object with a Physics behavior, use this to trigger splashes manually from events or script. Negative force = push down (which bounces back up). Radius controls how many pixels wide the splash is. |
-| **Set physics auto-splash enabled** `(enabled)` | Turns automatic Physics splash detection on or off. When enabled, objects with the Physics behavior that enter the water create splashes automatically. Turning it off clears tracked overlaps immediately. |
-| **Set default splash setting** `(setting, value)` | Sets either the base Physics force multiplier or the base Physics surface radius used when no object-type or instance override exists. Applies to all Physics-behavior objects in the water. |
-| **Set object-type splash setting** `(objectType, setting, value)` | Sets either the force multiplier or surface radius for every instance of one picked object type. Instances of that type must have the Physics behavior attached to be affected. |
-| **Clear object-type splash setting** `(objectType, setting)` | Clears the selected object-type splash setting so it falls back to the water default. |
-| **Set instance splash setting** `(uid, setting, value)` | Sets either the force multiplier or surface radius for one exact instance UID. The instance must have the Physics behavior attached. This overrides both object-type and water defaults. |
-| **Clear instance splash setting** `(uid, setting)` | Clears the selected instance splash setting so it falls back to the object-type or water default. |
+| **Set Physics splashes enabled** `(Enabled)` | Turns automatic splashes from Physics objects on or off. |
+| **Set splash property** `(Property, Value)` | Changes the default **Strength** or **Radius** of Physics splashes. |
+| **Set object splash** `(Object, Property, Value, Apply to)` | Gives an object or family its own **Strength** or **Radius**, for all instances or only the picked ones. |
+| **Reset object splash** `(Object, Apply to)` | Removes an object's own splash settings, so it uses the default again. |
 
 ### Performance
 
 | Action | Description |
 |---|---|
-| **Set Idle Threshold** `(value)` | Changes the minimum column speed for idle detection. `0` disables it. |
-| **Set Spread Pass Count** `(count)` | Changes lateral spread iterations per tick. Clamped to 1–16. |
-| **Set fixed simulation step** `(seconds)` | Sets fixed simulation step size in seconds. Clamped to `1/240..1/15`. Lower values increase precision and CPU usage. |
-| **Set max simulation steps per tick** `(steps)` | Sets maximum fixed simulation catch-up steps per frame. Clamped to `1..20`. Higher values recover from hitches better but can increase per-frame cost. |
-| **Set off-screen auto-wave lightweight mode** `(enabled)` | Performance saver for off-screen auto-wave water. When enabled, only wave phase is advanced and the surface is reconstructed directly. Trade-off: hidden ripple momentum and manual force dynamics are not simulated while active. |
+| **Set lightweight waves enabled** `(Enabled)` | Draws only the auto-waves and ignores splashes. Good for off-screen or background water. |
+| **Set performance property** `(Property, Value)` | Changes **Mesh columns**, **Mesh rows**, **Spread passes** (1 to 16), **Idle threshold**, **Simulation step** (seconds, 1/240 to 1/15) or **Max simulation steps per tick** (1 to 20). |
 
 ---
 
@@ -550,28 +504,26 @@ When switching to hidden state, always pair profile changes with `Flatten Surfac
 
 | Condition | Description |
 |---|---|
-| **Behavior is enabled** | True when the water behavior is currently enabled. Invertible. |
-| **Auto-waves is enabled** | True when auto-wave oscillation is currently active. Invertible. |
-| **Physics auto-force is enabled** | True when Physics splash detection is currently active. Invertible. |
-| **Simulation is idle** | True when the simulation has stopped ticking because all columns settled below the idle threshold. Invertible. |
+| **Is enabled** | True if the water is turned on. |
+| **Are auto-waves enabled** | True if the rolling waves are turned on. |
+| **Are Physics splashes enabled** | True if automatic Physics splashes are turned on. |
+| **Is idle** | True if the water has settled and gone to sleep. It never settles while auto-waves or Physics splashes are on. |
 
 ---
 
 ## 11. Expressions Reference
 
-| Expression | Returns | Description |
-|---|---|---|
-| `SurfaceY(x)` | Number | World Y of the water surface at world X coordinate `x`. Returns `bbox.top` if `x` is outside the object's horizontal bounds. |
-| `SurfaceNormal(x)` | Number | Upward surface normal angle in radians at world X coordinate `x`. `x` is clamped to the water bounds. |
-| `SurfaceNormalAngle(x)` | Number | Upward surface normal angle in degrees from `0` to `360` at world X coordinate `x`. `x` is clamped to the water bounds. |
-| `MeshColumns` | Number | Current number of simulation columns. |
-| `MeshRows` | Number | Current number of mesh rows. |
-| `AutoWaveEnabled` | Number | `1` if auto-waves are active, `0` if not. |
-| `MaxWaveHeight` | Number | Current max wave height cap in pixels (displacement from rest, either direction). `0` means the cap is disabled. |
-| `FixedSimStep` | Number | Current fixed simulation step size in seconds. |
-| `MaxSimStepsPerTick` | Number | Current maximum fixed simulation catch-up steps per tick. |
-| `ObjectTypeSplashValue(objectType, setting)` | Number | Returns the effective splash setting value for the given object type, applying any object-type override then falling back to the water default. Does not require the Physics behavior to query. `setting` should be `"force_multiplier"` or `"surface_radius"`. |
-| `InstanceSplashValue(uid, setting)` | Number | Returns the effective splash setting value for the given UID after applying the full override order: UID override → object-type override → water default. Does not require the Physics behavior to query. `setting` should be `"force_multiplier"` or `"surface_radius"`. |
+Write the object name, the behavior name and then the expression, for example `Water.2DWater.SurfaceY(Boat.X)`.
+
+| Expression | Description |
+|---|---|
+| `SurfaceY(x)` | Y position of the water surface at an X position. Returns the top of the water object if `x` is outside it. |
+| `SurfaceAngle(x)` | Slope of the surface at an X position, in degrees. `0` is flat. Use it with **Set angle** to tilt floating objects. |
+| `MaxWaveHeight` | The current max wave height, in pixels. `0` means no limit. |
+| `MeshColumns` | The current number of mesh columns. |
+| `ImpactX` | X position of the splash. Use in **On Physics splash**. |
+| `ImpactForce` | How strong the splash was. Use in **On Physics splash**. |
+| `ImpactUID` | UID of the object that entered the water. Use in **On Physics splash**. |
 
 ---
 
@@ -579,17 +531,7 @@ When switching to hidden state, always pair profile changes with `Flatten Surfac
 
 | Trigger | Description |
 |---|---|
-| **On Physics impact** `(instanceUID)` | Fires once per Physics instance per water-overlap entry. Pass `0` as the UID filter to receive impacts from any object. Pass a specific UID to filter for one instance. |
-
-### Impact Context expressions
-
-These expressions are only valid **inside** an `On Physics impact` handler:
-
-| Expression | Returns | Description |
-|---|---|---|
-| `ImpactX` | Number | World X of the impact point. |
-| `ImpactForce` | Number | The force magnitude applied to the surface. |
-| `ImpactUID` | Number | UID of the Physics instance that caused the impact. |
+| **On Physics splash** `(Object UID)` | Triggered when an object with the Physics behavior enters the water. `0` triggers for any object, a UID only for that object. |
 
 ---
 
@@ -603,13 +545,13 @@ The simulation control system governs the spring-damper physics that make the wa
 
 ```
 Event: Player picks up "Thick Potion" item
-  Action: Water → Set dampening -> 0.12
-  Action: Water → Set tension -> 0.008
+  Action: Water → Set water property -> Dampening, 0.12
+  Action: Water → Set water property -> Tension, 0.008
   // Water becomes slow and viscous while the potion is active.
 
 Event: Potion timer expires
-  Action: Water → Set dampening -> 0.025
-  Action: Water → Set tension -> 0.025
+  Action: Water → Set water property -> Dampening, 0.025
+  Action: Water → Set water property -> Tension, 0.025
   // Restore normal water feel.
 ```
 
@@ -624,39 +566,39 @@ The auto-wave system generates continuous surface motion without event sheet act
 ```
 Event: Start of layout
   Action: Water → Set auto-waves enabled -> true
-  Action: Water → Set magnitude -> 3
-  Action: Water → Set period -> 2
+  Action: Water → Set wave property -> Magnitude, 3
+  Action: Water → Set wave property -> Period, 2
 
 Event: Cutscene starts
   Action: Water → Set auto-waves enabled -> false
   // Water calms naturally due to dampening; no hard snap.
 ```
 
-**Scenario B — Animate wave magnitude with a Tween**
+**Scenario B — Fade the waves in with a Tween**
 
-Construct's Tween behavior can animate any numeric property. Use the `SetMagnitude` action inside a `Tween on step` event to smoothly fade waves in or out without writing any formula yourself.
+Add the Tween behavior to the water and use its value tween:
 
 ```
 Event: Player dives into water
-  Action: Water → Set magnitude -> 0
-  Repeat 30 times:
-    Action: Water → Set magnitude -> loopindex * 0.33
-    // Ramps from 0 to ~10 over 30 ticks — approx 0.5s at 60fps.
+  Action: Water → Tween value "waves" from 0 to 20 in 2 seconds
+
+Event: Water → Is playing "waves" (Tween)
+  Action: Water → Set wave property -> Magnitude, Water.Tween.Value("waves")
 ```
 
-> Tip: Auto-waves bypass idle detection, and auto-splash does too. Disable both when the water should eventually go still.
+> Tip: Water never sleeps while auto-waves or Physics splashes are on. Turn both off when the water should eventually go still.
 
 ---
 
-### Physics Splash Settings system
+### Physics splashes
 
-This system uses the Physics Splash Settings category ACEs to watch Physics-behavior objects and convert their vertical entry velocity into a splash impulse automatically.
+Objects with the Physics behavior splash by themselves. Use these events to react to a splash or change how it looks.
 
-**Scenario A — Splash particle on any Physics impact**
+**Scenario A — Splash particle on any Physics splash**
 
 ```
-Event: Water → On Physics impact (UID filter: 0)
-  Action: Splash → Create object at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Action: Splash → Create object at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
   Action: Splash → Set angle -> -90  // upward burst
 ```
 
@@ -664,42 +606,42 @@ Event: Water → On Physics impact (UID filter: 0)
 
 ```
 Event: Start of layout
-  Action: Water → Set physics auto-splash enabled -> true
-  Action: Water → Set default splash setting -> Force multiplier, 0.4
-  Action: Water → Set default splash setting -> Surface radius, 35
-  // Everything uses this rule unless an object type or one-instance rule overrides it.
+  Action: Water → Set Physics splashes enabled -> true
+  Action: Water → Set splash property -> Strength, 0.04
+  Action: Water → Set splash property -> Radius, 35
+  // Everything uses this rule unless an object has its own splash setting.
 ```
 
 **Scenario C — Make one object type splash harder**
 
 ```
 Event: Start of layout
-  Action: Water → Set object-type splash setting -> Boulder, Force multiplier, 1.4
-  Action: Water → Set object-type splash setting -> Boulder, Surface radius, 50
+  Action: Water → Set object splash -> Boulder, Strength, 0.14, All instances
+  Action: Water → Set object splash -> Boulder, Radius, 50, All instances
   // Every Boulder instance now creates a bigger splash than the default rule.
 ```
 
 **Scenario D — Different effect for heavy vs. light impacts**
 
 ```
-Event: Water → On Physics impact (UID filter: 0)
-  Condition: Water.ImpactForce > 100
-    Action: BigSplash → Spawn at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
-  Condition: Water.ImpactForce <= 100
-    Action: SmallSplash → Spawn at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Condition: Water.2DWater.ImpactForce > 15
+    Action: BigSplash → Spawn at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
+  Condition: Water.2DWater.ImpactForce <= 15
+    Action: SmallSplash → Spawn at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
 ```
 
-**Scenario E — Disable auto-splash when the level is paused**
+**Scenario E — Turn off Physics splashes when the level is paused**
 
 ```
 Event: Game paused
-  Action: Water → Set physics auto-splash enabled -> false
+  Action: Water → Set Physics splashes enabled -> false
 
 Event: Game unpaused
-  Action: Water → Set physics auto-splash enabled -> true
+  Action: Water → Set Physics splashes enabled -> true
 ```
 
-> Tip: `ImpactForce`, `ImpactX`, and `ImpactUID` are only valid inside the `On Physics impact` handler. Reading them outside will return stale values from the previous impact.
+> Tip: `ImpactForce`, `ImpactX`, and `ImpactUID` are only valid inside the `On Physics splash` handler. Reading them outside will return values from the previous splash.
 
 ---
 
@@ -711,14 +653,14 @@ Event: Game unpaused
 
 ```
 Event: Every tick
-  Action: Cork → Set Y -> Water.SurfaceY(Cork.X) - Cork.Height / 2
+  Action: Cork → Set Y -> Water.2DWater.SurfaceY(Cork.X) - Cork.Height / 2
   // Keeps the cork's bottom edge touching the water surface.
 ```
 
 **Scenario B — Submerge detection**
 
 ```
-Event: Player.Y > Water.SurfaceY(Player.X)
+Event: Player.Y > Water.2DWater.SurfaceY(Player.X)
   Action: UnderwaterOverlay → Set visible -> true
   Action: Player → Apply underwater gravity modifier
 ```
@@ -727,7 +669,7 @@ Event: Player.Y > Water.SurfaceY(Player.X)
 
 ```
 Event: Every tick
-  Local variable: surfY = Water.SurfaceY(Crate.X)
+  Local variable: surfY = Water.2DWater.SurfaceY(Crate.X)
   Local variable: targetY = surfY - Crate.Height * 0.45
   Action: Crate → Set Y -> Crate.Y + (targetY - Crate.Y) * 0.12
   // Moves the crate partway toward the surface each tick for a soft floating motion.
@@ -739,14 +681,14 @@ Event: Every tick
 
 ```
 Event: Every tick
-  Local variable: surfY = Water.SurfaceY(Barrel.X)
+  Local variable: surfY = Water.2DWater.SurfaceY(Barrel.X)
   Local variable: depth = (Barrel.Y + Barrel.Height * 0.5) - surfY
   Condition: depth > 0
   Action: Barrel → Set Y -> Barrel.Y - min(depth * 0.15, 4)
   // The deeper the barrel sinks below the surface, the more it gets pushed back up.
 ```
 
-> Tip: Combine this with `ApplyForce` when the object first lands in the water so the entry splash and the later floating behaviour feel connected.
+> Tip: Use the **Splash** action when the object first lands in the water so the entry splash and the later floating behaviour feel connected.
 
 ---
 
@@ -757,7 +699,7 @@ Idle detection automatically halts the simulation when the surface has settled a
 **Scenario A — Trigger an event when water calms**
 
 ```
-Event: Water → Simulation is idle
+Event: Water → Is idle
   Action: WaterShimmer → Set animation -> "Still"
   // Switch to a lightweight ambient animation when physics are inactive.
 ```
@@ -766,7 +708,7 @@ Event: Water → Simulation is idle
 
 ```
 Event: Start of layout
-  Action: Water → Set idle threshold -> 0
+  Action: Water → Set performance property -> Idle threshold, 0
   // Disables idle check; simulation ticks every frame indefinitely.
 ```
 
@@ -780,16 +722,18 @@ Event: Start of layout
 
 ```
 // Properties set in the editor:
-// Enable Auto-Waves: checked
-// Magnitude: 2
-// Period: 3
-// Wave Length: 300
-// Spread Pass Count: 3  (background — save CPU)
+// Auto-waves: ticked
+// Wave magnitude: 10
+// Wave period: 3
+// Wave length: 400
+// Spread: 0.05
+// Spread passes: 3  (background water, saves CPU)
+// Physics splashes: unticked
 
 // No event sheet code needed at all.
 ```
 
-> The behavior starts auto-waving immediately. Because auto-waves bypass idle detection, the simulation ticks perpetually — exactly what a background lake needs.
+> The behavior starts auto-waving immediately. Water with auto-waves never sleeps, which is what a background lake needs.
 
 ---
 
@@ -799,13 +743,13 @@ Event: Start of layout
 
 ```
 Event: Start of layout
-  Action: Water → Set max wave height -> 24
+  Action: Water → Set water property -> Max wave height, 24
   // A shallow puddle: even a long dash-jump landing can't spike higher than 24px.
 
 Event: Player → On landed (Platform behavior)
   Condition: Player → Is overlapping Water
-  Action: Water → Apply Force -> Player.X, -80, Player.Width / 2
-  Action: SplashParticles → Spawn at -> Player.X, Water.SurfaceY(Player.X)
+  Action: Water → Splash -> Player.X, 40, Player.Width / 2
+  Action: SplashParticles → Spawn at -> Player.X, Water.2DWater.SurfaceY(Player.X)
 ```
 
 > `Player.Width / 2` as the radius means the splash covers roughly the player's footprint.
@@ -814,22 +758,22 @@ Event: Player → On landed (Platform behavior)
 
 ---
 
-### Use Case 3 — Physics objects auto-splashing
+### Use Case 3 — Physics objects splash by themselves
 
 **Scenario:** A puzzle game where crates and balls can be thrown into water. Each object should create a splash proportional to how fast it hits.
 
 ```
 // Properties set in editor:
-// Auto Physics Force: checked
-// Physics Force Multiplier: 0.4
-// Physics Surface Radius: 35
+// Physics splashes: ticked
+// Splash strength: 0.05
+// Splash radius: 35
 
-Event: Water → On Physics impact (UID filter: 0)
-  Action: SplashEffect → Create at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Action: SplashEffect → Create at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
   Action: SplashSound → Play
 ```
 
-> In the Properties Bar these values are still called **Physics Force Multiplier** and **Physics Surface Radius**. In the event sheet, change them with **Set default splash setting** and choose **Force multiplier** or **Surface radius** in the **Setting** parameter.
+> To change these while the game runs, use **Set splash property**.
 
 ---
 
@@ -839,16 +783,16 @@ Event: Water → On Physics impact (UID filter: 0)
 
 ```
 Event: Start of layout
-  Action: Water → Set default splash setting -> Force multiplier, 0.25
-  Action: Water → Set default splash setting -> Surface radius, 20
-  Action: Water → Set object-type splash setting -> Rock, Force multiplier, 1.1
-  Action: Water → Set object-type splash setting -> Rock, Surface radius, 44
-  Action: Water → Set instance splash setting -> MagicCoin.UID, Force multiplier, 0.9
-  Action: Water → Set instance splash setting -> MagicCoin.UID, Surface radius, 36
-  // Most coins use the default rule, rocks use the rock rule, and MagicCoin uses its own UID rule.
+  Action: Water → Set splash property -> Strength, 0.025
+  Action: Water → Set splash property -> Radius, 20
+  Action: Water → Set object splash -> Rock, Strength, 0.11, All instances
+  Action: Water → Set object splash -> Rock, Radius, 44, All instances
+  Action: Water → Set object splash -> MagicCoin, Strength, 0.09, All instances
+  Action: Water → Set object splash -> MagicCoin, Radius, 36, All instances
+  // Coins use the default splash. Rock and MagicCoin have their own.
 ```
 
-> The UID rule wins over the object-type rule, so MagicCoin still uses its own settings even if it belongs to an object type with a different splash rule.
+> If MagicCoin is one instance of your Coin object, pick it first and choose **Picked instances** instead of **All instances**.
 
 ---
 
@@ -858,10 +802,10 @@ Event: Start of layout
 
 ```
 Event: Every tick
-  Local variable: surfY = Water.SurfaceY(Boat.X)
+  Local variable: surfY = Water.2DWater.SurfaceY(Boat.X)
   Action: Boat → Set Y -> surfY - Boat.Height * 0.6
-  Action: Boat → Set angle -> Water.SurfaceNormalAngle(Boat.X) + 90
-  // SurfaceNormalAngle returns the upward normal in degrees; add 90 to align to the surface tangent.
+  Action: Boat → Set angle -> Water.2DWater.SurfaceAngle(Boat.X)
+  // SurfaceAngle is the slope of the water, so the boat tilts with the waves.
 ```
 
 ---
@@ -872,9 +816,9 @@ Event: Every tick
 
 ```
 Event: Every tick
-  Local variable: surfY = Water.SurfaceY(Foam.X)
+  Local variable: surfY = Water.2DWater.SurfaceY(Foam.X)
   Action: Foam → Set position -> Foam.X, surfY
-  Action: Foam → Set angle -> Water.SurfaceNormalAngle(Foam.X)
+  Action: Foam → Set angle -> Water.2DWater.SurfaceAngle(Foam.X) - 90
   // The emitter points along the upward surface normal, so spray follows the wave face.
 ```
 
@@ -886,10 +830,10 @@ Event: Every tick
 
 ```
 Event: Pickup → Is overlapping Water
-  Local variable: surfY = Water.SurfaceY(Pickup.X)
+  Local variable: surfY = Water.2DWater.SurfaceY(Pickup.X)
   Local variable: targetY = surfY - Pickup.Height * 0.4
   Action: Pickup → Set Y -> Pickup.Y + (targetY - Pickup.Y) * 0.1
-  Action: Pickup → Set angle -> Water.SurfaceNormalAngle(Pickup.X) + 90
+  Action: Pickup → Set angle -> Water.2DWater.SurfaceAngle(Pickup.X)
   // Position follows the surface slowly, so the object feels buoyant instead of glued in place.
 ```
 
@@ -905,8 +849,8 @@ Event: Pickup → Is overlapping Water
 Event: Every tick
   Local variable: leftX = Raft.X - Raft.Width * 0.35
   Local variable: rightX = Raft.X + Raft.Width * 0.35
-  Local variable: leftY = Water.SurfaceY(leftX)
-  Local variable: rightY = Water.SurfaceY(rightX)
+  Local variable: leftY = Water.2DWater.SurfaceY(leftX)
+  Local variable: rightY = Water.2DWater.SurfaceY(rightX)
   Action: Raft → Set Y -> ((leftY + rightY) * 0.5) - Raft.Height * 0.5
   Action: Raft → Set angle -> angle(leftX, leftY, rightX, rightY)
   // Sampling two points makes the raft follow both the average height and the local slope of the water.
@@ -921,11 +865,11 @@ Event: Every tick
 **Scenario:** A 2D action game where falling into water triggers a "drowned" state.
 
 ```
-Event: Player.Y + Player.Height * 0.5 > Water.SurfaceY(Player.X)
+Event: Player.Y + Player.Height * 0.5 > Water.2DWater.SurfaceY(Player.X)
   Condition: Player → Is not in "Drowned" state
   Action: Player → Set state -> "Drowned"
   Action: DrownedUI → Set visible -> true
-  Action: Water → Apply Force -> Player.X, -30, 20
+  Action: Water → Splash -> Player.X, 15, 20
   // Small residual ripple as player sinks.
 ```
 
@@ -937,41 +881,42 @@ Event: Player.Y + Player.Height * 0.5 > Water.SurfaceY(Player.X)
 
 ```
 Event: Start of layout
-  Action: Lava → Set tension -> 0.005
-  Action: Lava → Set dampening -> 0.1
-  Action: Lava → Set spread -> 0.08
-  Action: Lava → Set spread pass count -> 2
-  Action: Lava → Set max wave height -> 18
+  Action: Lava → Set water property -> Tension, 0.005
+  Action: Lava → Set water property -> Dampening, 0.1
+  Action: Lava → Set water property -> Spread, 0.08
+  Action: Lava → Set performance property -> Spread passes, 2
+  Action: Lava → Set water property -> Max wave height, 18
   // Slow, thick, barely-propagating surface that bulges rather than splashes —
   // the cap stops a heavy rock from throwing a thin spike of lava into the air.
 
-Event: Rock falls into Lava → On Physics impact (UID filter: 0)
-  Action: Lava → Set default splash setting -> Force multiplier, 2.0
+Event: Rock falls into Lava → On Physics splash (0)
+  Action: Lava → Set splash property -> Strength, 0.2
   // Heavy impacts make bigger impressions despite the low tension.
 ```
 
-> A low **Max Wave Height** reinforces the "heavy fluid" feel: even with a strong force multiplier the surface rises only a little, so impacts read as dense lava absorbing the blow rather than light water flicking upward.
+> A low **Max Wave Height** reinforces the "heavy fluid" feel: even with a high splash strength the surface rises only a little, so impacts read as dense lava absorbing the blow rather than light water flicking upward.
 
 ---
 
 ### Use Case 7 — Storm sequence: dynamic wave intensity
 
-**Scenario:** A ship game where a storm event causes waves to grow progressively larger.
+**Scenario:** A ship game where a storm event causes waves to grow progressively larger. Use a variable for the wave size.
 
 ```
+Global number WaveSize = 10
+
 Event: Storm starts
   Action: Ocean → Set auto-waves enabled -> true
-  Action: Ocean → Set magnitude -> 1
-  Action: Ocean → Set period -> 1.5
+  Action: System → Set WaveSize to 10
 
-Event: Every 2 seconds (while storm active)
-  Condition: Ocean.AutoWaveEnabled = 1
-  Action: Ocean → Set magnitude -> min(Ocean.Magnitude + 2, 20)
-  Action: Ocean → Set period -> max(Ocean.Period - 0.1, 0.5)
+Event: Every 2 seconds
+Condition: Ocean → Are auto-waves enabled
+  Action: System → Set WaveSize to min(WaveSize + 4, 50)
+  Action: Ocean → Set wave property -> Magnitude, WaveSize
 
 Event: Storm ends
   Action: Ocean → Set auto-waves enabled -> false
-  // Waves decay naturally thanks to dampening.
+  // The water calms down by itself.
 ```
 
 ---
@@ -982,15 +927,15 @@ Event: Storm ends
 
 ```
 Event: Water is off screen
-  Action: Water → Set physics auto-splash enabled -> false
+  Action: Water → Set Physics splashes enabled -> false
   Action: Water → Set auto-waves enabled -> false
-  Action: Water → Set idle threshold -> 999
+  Action: Water → Set performance property -> Idle threshold, 999
   // With both continuous systems off, the next idle check snaps the surface to rest.
 
 Event: Water enters screen
-  Action: Water → Set idle threshold -> 0.01
-  Action: Water → Set physics auto-splash enabled -> true
-  // Restore normal idle threshold and re-enable automatic Physics splashes.
+  Action: Water → Set performance property -> Idle threshold, 0.01
+  Action: Water → Set Physics splashes enabled -> true
+  // Restore normal idle threshold and turn Physics splashes back on.
 ```
 
 ---
@@ -1001,7 +946,7 @@ Event: Water enters screen
 
 The behavior includes `_saveToJson` / `_loadFromJson` which C3 calls automatically as part of its snapshot/restore mechanism. No event sheet code is needed — as long as you use C3's built-in **Save game** and **Load game** actions, wave heights, velocities, and all parameters are preserved exactly.
 
-> If you implement a custom save system, note that the behavior saves `height[]` and `speed[]` as arrays alongside all scalar parameters. Your custom loader will need to handle the mesh rebuild before restoring wave data — call `ApplyForce` with force `0` to wake the simulation after a custom load.
+> If you implement a custom save system, note that the behavior saves `height[]` and `speed[]` as arrays alongside all scalar parameters. Your custom loader will need to handle the mesh rebuild before restoring wave data — use **Splash** with strength `0` to wake the water after a custom load.
 
 ---
 
@@ -1011,31 +956,31 @@ The behavior includes `_saveToJson` / `_loadFromJson` which C3 calls automatical
 
 ```
 Event: Player enters "River" region
-  Action: Water → Set tension -> 0.045
-  Action: Water → Set dampening -> 0.03
-  Action: Water → Set spread -> 0.3
-  Action: Water → Set spread pass count -> 5
+  Action: Water → Set water property -> Tension, 0.045
+  Action: Water → Set water property -> Dampening, 0.03
+  Action: Water → Set water property -> Spread, 0.3
+  Action: Water → Set performance property -> Spread passes, 5
 
 Event: Player enters "Ocean" region
-  Action: Water → Set tension -> 0.008
-  Action: Water → Set dampening -> 0.015
-  Action: Water → Set spread -> 0.2
-  Action: Water → Set spread pass count -> 9
+  Action: Water → Set water property -> Tension, 0.008
+  Action: Water → Set water property -> Dampening, 0.015
+  Action: Water → Set water property -> Spread, 0.2
+  Action: Water → Set performance property -> Spread passes, 9
 ```
 
 ---
 
-### Use Case 11 — Particle splash with colour based on impact force
+### Use Case 11 — Particle splash with colour based on splash strength
 
 **Scenario:** Light touches create white foam; heavy crashes create a larger orange burst.
 
 ```
-Event: Water → On Physics impact (UID filter: 0)
-  Condition: Water.ImpactForce > 120
-    Action: HeavySplash → Spawn at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Condition: Water.2DWater.ImpactForce > 15
+    Action: HeavySplash → Spawn at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
     Action: HeavySplash → Set blend color -> 255, 140, 0  // orange
-  Condition: Water.ImpactForce <= 120 AND Water.ImpactForce > 0
-    Action: LightSplash → Spawn at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+  Condition: Water.2DWater.ImpactForce <= 15 AND Water.2DWater.ImpactForce > 0
+    Action: LightSplash → Spawn at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
     Action: LightSplash → Set blend color -> 255, 255, 255  // white
 ```
 
@@ -1046,8 +991,8 @@ Event: Water → On Physics impact (UID filter: 0)
 **Scenario:** After a splash, a series of concentric ring sprites should appear at the water surface.
 
 ```
-Event: Water → On Physics impact (UID filter: 0)
-  Action: RippleRing → Create at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Action: RippleRing → Create at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
   Action: RippleRing (last created) → Set scale -> 0.1
   Action: RippleRing (last created) → Tween "scale" to -> 3.0 over 0.8s ease out
   Action: RippleRing (last created) → Tween "opacity" to -> 0 over 0.8s ease in
@@ -1061,8 +1006,8 @@ Event: Water → On Physics impact (UID filter: 0)
 
 ```
 Event: Every tick
-  Action: DebugLabel → Set text -> "SurfaceY at 400px: " & Water.SurfaceY(400)
-  Action: ProbeMarker → Set Y -> Water.SurfaceY(400)
+  Action: DebugLabel → Set text -> "SurfaceY at 400px: " & Water.2DWater.SurfaceY(400)
+  Action: ProbeMarker → Set Y -> Water.2DWater.SurfaceY(400)
   // A small sprite that tracks the surface for visual debugging.
 ```
 
@@ -1074,12 +1019,12 @@ Event: Every tick
 
 ```
 Event: Level restart
-  Action: Water → Flatten Surface -> 100
+  Action: Water → Flatten surface -> 100
   Action: Water → Set auto-waves enabled -> false
   // Instant reset to a flat, motionless surface.
 
 Event: Level restart (ambient waves desired)
-  Action: Water → Flatten Surface -> 100
+  Action: Water → Flatten surface -> 100
   Action: Water → Set auto-waves enabled -> true
   // Flattening clears the current disturbance, then auto-waves resume on the next tick.
 ```
@@ -1092,11 +1037,11 @@ Event: Level restart (ambient waves desired)
 
 ```
 Event: Cutscene begins
-  Action: Water → Flatten Surface -> 60
+  Action: Water → Flatten surface -> 60
   // Removes most of the current disturbance while preserving some motion.
 
 Event: Dialogue line advances
-  Action: Water → Flatten Surface -> 30
+  Action: Water → Flatten surface -> 30
   // Reapply a partial flatten if you want the pool to keep calming down in steps.
 ```
 
@@ -1110,23 +1055,23 @@ Event: Dialogue line advances
 
 ```
 // Properties set in the editor:
-// Auto Physics Force: checked
-// Physics Force Multiplier: 0.5
-// Physics Surface Radius: 35
-// Max Wave Height: 50   ← no splash can rise above / sink below 50px from rest
+// Physics splashes: ticked
+// Splash strength: 0.06
+// Splash radius: 35
+// Max wave height: 50   ← no splash can rise above / sink below 50px from rest
 
-Event: Water → On Physics impact (UID filter: 0)
-  Action: SplashEffect → Create at -> Water.ImpactX, Water.SurfaceY(Water.ImpactX)
+Event: Water → On Physics splash (0)
+  Action: SplashEffect → Create at -> Water.2DWater.ImpactX, Water.2DWater.SurfaceY(Water.2DWater.ImpactX)
   Action: SplashSound → Play
 ```
 
 If one special object should still be allowed a big dramatic splash, raise the cap just for that impact and lower it again afterward:
 
 ```
-Event: Water → On Physics impact (UID filter: Boulder.UID)
-  Action: Water → Set max wave height -> 140
+Event: Water → On Physics splash (Boulder.UID)
+  Action: Water → Set water property -> Max wave height, 140
   Action: System → Wait 0.3 seconds
-  Action: Water → Set max wave height -> 50
+  Action: Water → Set water property -> Max wave height, 50
   // The boulder gets a tall splash; everything else stays capped.
 ```
 
@@ -1140,13 +1085,13 @@ Event: Water → On Physics impact (UID filter: Boulder.UID)
 
 ```
 Event: Start of layout
-  // TankRim is the top inner edge of the glass; the water's resting surface sits at Water.SurfaceY(Water.X).
-  Local variable: headroom = Water.SurfaceY(Water.X) - TankRim.Y
-  Action: Water → Set max wave height -> max(headroom - 4, 0)
+  // TankRim is the top inner edge of the glass; the water's resting surface sits at Water.2DWater.SurfaceY(Water.X).
+  Local variable: headroom = Water.2DWater.SurfaceY(Water.X) - TankRim.Y
+  Action: Water → Set water property -> Max wave height, max(headroom - 4, 0)
   // Leave a 4px safety margin so a peak never touches the glass.
 
 Event: Player shakes the tank
-  Action: Water → Apply splash force -> Water.X, -120, Water.Width * 0.5
+  Action: Water → Splash -> Water.X, 60, Water.Width * 0.5
   // A strong slosh — but the cap keeps the peak just below the rim.
 ```
 
@@ -1154,8 +1099,8 @@ If the tank is resized or the water level changes, recompute the headroom on tha
 
 ```
 Event: Water level changed
-  Local variable: headroom = Water.SurfaceY(Water.X) - TankRim.Y
-  Action: Water → Set max wave height -> max(headroom - 4, 0)
+  Local variable: headroom = Water.2DWater.SurfaceY(Water.X) - TankRim.Y
+  Action: Water → Set water property -> Max wave height, max(headroom - 4, 0)
 ```
 
 > Because the cap clamps displacement in *both* directions, the same setting also stops the trough from dipping so far on a hard slosh that it reveals the empty tank floor.
@@ -1164,9 +1109,9 @@ Event: Water level changed
 
 ### Other game use cases
 
-**Puzzle platformers.** Water bodies as interactive hazards — precise `SurfaceY` queries let the game code know exactly when a character is submerged vs. standing on the surface. Combine Physics auto-splash with the trigger's `ImpactForce` to scale damage or sound effects by entry velocity.
+**Puzzle platformers.** Water bodies as interactive hazards — precise `SurfaceY` queries let the game code know exactly when a character is submerged vs. standing on the surface. Combine Physics splashes with the trigger's `ImpactForce` to scale damage or sound effects by entry velocity.
 
-**Metroidvania / exploration games.** Multiple named water bodies throughout the map, each with different physics parameters. With auto-splash disabled on decorative pools, idle detection lets off-screen bodies sleep for free. Bring them back to life with a single `ApplyForce` call when the player re-enters the area.
+**Metroidvania / exploration games.** Multiple named water bodies throughout the map, each with different physics parameters. With Physics splashes off, calm pools go to sleep and cost almost nothing. Wake them with a single **Splash** action when the player re-enters the area.
 
 **Tower defence.** A moat that projectiles must cross. Projectiles with the Physics behavior create automatic visual ripples as they overlap the water, adding battlefield atmosphere with zero extra event sheet code.
 
@@ -1176,7 +1121,7 @@ Event: Water level changed
 
 **Top-down RPGs / adventure games.** Rivers, lakes, and coastlines that look alive without a physics simulation. Low magnitude auto-waves at a long wavelength create the impression of a real body of water scrolling past the player.
 
-**Party / casual games.** Coin-throwing mechanics where the coin (Physics behavior) creates a distinct splash sound and particle on impact. The `OnPhysicsImpact` trigger and `ImpactForce` make it trivial to play the correct "plop" vs. "crash" sound depending on the throw speed.
+**Party / casual games.** Coin-throwing mechanics where the coin (Physics behavior) creates a distinct splash sound and particle on impact. The **On Physics splash** trigger and `ImpactForce` make it trivial to play the correct "plop" vs. "crash" sound depending on the throw speed.
 
 ---
 
@@ -1188,45 +1133,15 @@ Press **F12** while the project is running in Construct 3 to open the Debugger p
 
 ### Debugger sections
 
-The behavior reports five collapsible sections:
-
 | Section | Contents |
 |---|---|
-| **2DWater — Physics** | Core spring parameters (Tension, Dampening, Spread). All three are live-editable. |
-| **2DWater — Simulation** | Enabled flag (editable toggle), Mesh Columns, Mesh Rows, Is Idle flag, Spread Pass Count (editable), Max Wave Height (editable). |
-| **2DWater — Auto-Wave** | Enabled flag (toggle), Wave Length, Period, Magnitude. All editable. Toggling Enabled calls `SetAutoWavesEnabled` with side-effects. |
-| **2DWater — Physics Force** | Auto Physics Force flag, Force Multiplier, Physics Surface Radius, Object Type Defaults count, Instance Overrides count, Tracked Count. |
-| **2DWater — Performance** | Idle Threshold, Fixed Sim Step (s), Max Sim Steps/Tick. All editable. |
+| **2DWater - Water** | Tension, Dampening, Spread |
+| **2DWater - Simulation** | Enabled, Mesh columns\*, Mesh rows\*, Is idle\*, Spread passes, Max wave height |
+| **2DWater - Auto-waves** | Enabled, Wave length, Period, Magnitude |
+| **2DWater - Physics splashes** | Physics splashes\*, Splash strength, Splash radius, Objects with own splash\*, Instances with own splash\*, Physics objects in water\* |
+| **2DWater - Performance** | Idle threshold, Simulation step, Max simulation steps per tick, Lightweight waves |
 
-### Full field reference
-
-| Field | Editable | Description |
-|---|---|---|
-| Tension | ✅ | Live spring stiffness |
-| Dampening | ✅ | Live energy decay |
-| Spread | ✅ | Live lateral propagation |
-| Enabled (behavior) | ✅ | Toggles whether the water behavior is active |
-| Mesh Columns | ❌ | Column count (change via action) |
-| Mesh Rows | ❌ | Row count (change via action) |
-| Is Idle | ❌ | `true` when ticking is halted |
-| Spread Pass Count | ✅ | Iterations per tick |
-| Max Wave Height | ✅ | Surface displacement cap in px (either direction); `0` disables it |
-| Enabled (auto-wave) | ✅ | Toggles auto-waves live |
-| Wave Length | ✅ | Spatial wavelength |
-| Period | ✅ | Cycle duration (s) |
-| Magnitude | ✅ | Peak amplitude (px) |
-| Auto Physics Force | ❌ | Whether Physics scan is running |
-| Force Multiplier | ✅ | Velocity-to-force scale |
-| Physics Surface Radius | ✅ | Auto-impact splash radius |
-| Object Type Defaults | ❌ | How many object types currently have custom splash settings |
-| Instance Overrides | ❌ | How many exact instance UIDs currently have custom splash settings |
-| Tracked Count | ❌ | Objects currently in the water |
-| Idle Threshold | ✅ | Idle speed threshold |
-| Fixed Sim Step (s) | ✅ | Fixed simulation step size in seconds (clamped to `1/240..1/15`) |
-| Max Sim Steps/Tick | ✅ | Maximum fixed simulation catch-up steps each tick (clamped to `1..20`) |
-| Off-screen Auto-Wave Lightweight | ✅ | Enables lightweight off-screen auto-wave mode. Trade-off: hidden ripple momentum and force dynamics are skipped while active. |
-
-> All editable fields take effect immediately — the change is visible in the running layout without stopping the project.
+Values marked \* are read-only. The others can be edited while the game runs.
 
 ---
 
@@ -1248,95 +1163,66 @@ const water = waterObj.behaviors.River;
 
 ### Calling actions from script
 
-All actions with `expose: true` are copied directly onto the behavior's runtime prototype. The method name is PascalCase and matches the filename of the ACE (`a.ApplyForce.js` → `ApplyForce()`).
-
 ```js
-// Enable/disable the behavior
-water.enabled = true;   // Enable (can also use water.SetEnabled(true))
-water.enabled = false;  // Disable (pauses simulation)
+// Turn the water on or off
+water.enabled = true;
 
-// Apply a splash
-water.ApplyForce(playerInst.x, -80, 30);
-water.FlattenSurface();
-water.FlattenSurface(50);
+// Splashes: x, strength (positive pushes down), radius
+water.ApplyForce(playerInst.x, 40, 30);
+water.FlattenSurface(100);
 
-// Change physics feel
-water.SetTension(0.01);
-water.SetDampening(0.08);
-water.SetSpread(0.15);
-
-// Rebuild the mesh
-water.SetMeshColumns(32);
+// Change the feel
+water.SetWaterProperty("tension", 0.01);
+water.SetWaterProperty("dampening", 0.08);
+water.SetWaterProperty("spread", 0.15);
+water.SetWaterProperty("max_wave_height", 40);   // 0 = no limit
 
 // Auto-waves
 water.SetAutoWavesEnabled(true);
-water.SetWaveLength(200);
-water.SetPeriod(1.5);
-water.SetMagnitude(4);
-water.SetMaxWaveHeight(40); // cap displacement at ±40px; pass 0 to disable
+water.SetWaveProperty("magnitude", 20);
+water.SetWaveProperty("period", 1.5);
+water.SetWaveProperty("wave_length", 400);
 
-// Physics auto-splash
+// Physics splashes
 water.SetPhysicsAutoSplashEnabled(true);
-water.SetDefaultSplashSetting("force_multiplier", 0.5);
+water.SetDefaultSplashSetting("force_multiplier", 0.05);
 water.SetDefaultSplashSetting("surface_radius", 25);
-water.SetObjectTypeSplashSetting("Rock", "force_multiplier", 1.2);
-water.SetObjectTypeSplashSetting("Rock", "surface_radius", 40);
-water.SetInstanceSplashSetting(bossRock.uid, "force_multiplier", 2.0);
-water.SetInstanceSplashSetting(bossRock.uid, "surface_radius", 56);
+water.SetObjectSplash(runtime.objects.Rock, "strength", 0.12, "all");
+water.SetObjectSplash(runtime.objects.Rock, "radius", 40, "all");
+water.ResetObjectSplash(runtime.objects.Rock, "all");
+water.SetInstanceSplashSetting(bossRock.uid, "force_multiplier", 0.2);   // one instance
 
 // Performance
-water.SetIdleThreshold(0.01);
-water.SetSpreadPassCount(7);
-water.SetFixedSimStep(1 / 60);
-water.SetMaxSimStepsPerTick(8);
-water.SetOffscreenAutoWaveLightweightModeEnabled(true); // enables off-screen auto-wave lightweight mode
+water.SetPerformanceProperty("mesh_columns", 32);
+water.SetPerformanceProperty("mesh_rows", 2);
+water.SetPerformanceProperty("spread_passes", 7);
+water.SetPerformanceProperty("idle_threshold", 0.01);
+water.SetPerformanceProperty("simulation_step", 1 / 60);
+water.SetPerformanceProperty("max_steps_per_tick", 8);
+water.SetOffscreenAutoWaveLightweightModeEnabled(true);
 ```
 
-All parameters are passed in the same order as the ACE's `params` array. The splash setting action ACEs use a `Setting` combo in the event sheet: in script you can pass either the combo index (`0` = force multiplier, `1` = surface radius) or a string such as `"force_multiplier"` or `"surface_radius"`. The splash value expressions use the same string keys for their `setting` argument.
-
-> In script, the method names still come from the ACE filenames. Object-type methods can still take string names like `"Rock"` even though the event sheet uses an object picker.
+Three methods keep their original names so existing scripts work: `ApplyForce` is **Splash**, `SetDefaultSplashSetting` is **Set splash property** and `SetOffscreenAutoWaveLightweightModeEnabled` is **Set lightweight waves enabled**. Every method from earlier versions still works too.
 
 ### Reading state from script
 
-Expressions are now exposed to script too, so the same query logic used in the event sheet is also available as PascalCase methods on the behavior instance.
-
 ```js
-// Surface query expressions
-const surfY = water.SurfaceY(playerInst.x);
-const normalRadians = water.SurfaceNormal(playerInst.x);
-const normalDegrees = water.SurfaceNormalAngle(playerInst.x);
+const surfaceY = water.SurfaceY(playerInst.x);
+const slope = water.SurfaceAngle(playerInst.x);   // degrees, 0 = flat
+const isEnabled = water.enabled;
+const columns = water.MeshColumns();
+const maxHeight = water.MaxWaveHeight();          // pixels, 0 = no limit
 
-// Behavior state
-const isEnabled = water.enabled;  // Read enabled state
-
-// Mesh and simulation state
-const cols = water.MeshColumns();
-const rows = water.MeshRows();
-const autoWavesOn = water.AutoWaveEnabled();   // 1 or 0
-const maxWaveHeight = water.MaxWaveHeight();   // px cap, 0 = disabled
-const fixedStep = water.FixedSimStep();
-const maxCatchupSteps = water.MaxSimStepsPerTick();
-
-// Auto-splash settings
-const rockStrength = water.ObjectTypeSplashValue("Rock", "force_multiplier");
-const rockWidth = water.ObjectTypeSplashValue("Rock", "surface_radius");
-const bossStrength = water.InstanceSplashValue(bossRock.uid, "force_multiplier");
-const bossWidth = water.InstanceSplashValue(bossRock.uid, "surface_radius");
-
-// Impact context expressions
-// Valid during or after an impact, and most useful inside OnPhysicsImpact listeners.
-const impactX = water.ImpactX();
-const impactForce = water.ImpactForce();
-const impactUid = water.ImpactUID();
+// Use these inside an OnPhysicsImpact listener
+const splashX = water.ImpactX();
+const strength = water.ImpactForce();
+const uid = water.ImpactUID();
 ```
-
-> Exposed expression methods run the same logic as the event-sheet expressions. This is the stable way to query water state from script; you no longer need to read private `_` fields for normal use.
 
 ### Listening to triggers from script
 
 ```js
 water.addEventListener("OnPhysicsImpact", (e) => {
-  // Impact context expressions are script-callable too
   const x     = water.ImpactX();
   const force = water.ImpactForce();
   const uid   = water.ImpactUID();
@@ -1353,7 +1239,7 @@ water.addEventListener("OnPhysicsImpact", (e) => {
 function updateBoatOnWater(water, boat) {
   const surfY = water.SurfaceY(boat.x);
   boat.y = surfY - boat.height * 0.6;
-  boat.angleDegrees = water.SurfaceNormalAngle(boat.x) + 90;
+  boat.angleDegrees = water.SurfaceAngle(boat.x);
 }
 
 function setupOcean(runtime) {
@@ -1364,18 +1250,15 @@ function setupOcean(runtime) {
 
   water.enabled = true;  // Make sure water is active
   water.SetAutoWavesEnabled(true);
-  water.SetMagnitude(3);
-  water.SetPeriod(2.5);
-  water.SetWaveLength(350);
+  water.SetWaveProperty("magnitude", 20);
+  water.SetWaveProperty("period", 2.5);
+  water.SetWaveProperty("wave_length", 400);
   water.SetPhysicsAutoSplashEnabled(true);
-  water.SetDefaultSplashSetting("force_multiplier", 0.4);
+  water.SetDefaultSplashSetting("force_multiplier", 0.05);
   water.SetDefaultSplashSetting("surface_radius", 30);
-  water.SetFixedSimStep(1 / 60);
-  water.SetMaxSimStepsPerTick(8);
-  water.SetObjectTypeSplashSetting("Rock", "force_multiplier", 1.1);
-  water.SetObjectTypeSplashSetting("Rock", "surface_radius", 42);
-  water.SetInstanceSplashSetting(bossRock.uid, "force_multiplier", 1.8);
-  water.SetInstanceSplashSetting(bossRock.uid, "surface_radius", 60);
+  water.SetObjectSplash(runtime.objects.Rock, "strength", 0.12, "all");
+  water.SetObjectSplash(runtime.objects.Rock, "radius", 42, "all");
+  water.SetInstanceSplashSetting(bossRock.uid, "force_multiplier", 0.2);
 
   water.addEventListener("OnPhysicsImpact", () => {
     const splashX = water.ImpactX();
@@ -1390,30 +1273,58 @@ function setupOcean(runtime) {
 
 ## 17. Tips and Common Mistakes
 
-- **Do not call `SetMeshColumns` or `SetMeshRows` every tick.** These actions rebuild the entire mesh, which is expensive. Call them once on a state change (level start, area transition, etc.).
+- **Do not change mesh columns or rows every tick.** This rebuilds the whole mesh, which is slow. Change them once, for example at the start of a layout.
 
-- **`ImpactX`, `ImpactForce`, and `ImpactUID` are only valid inside `On Physics impact`.** Reading them outside the trigger handler returns the values from the most recent impact, which may be stale by many frames.
+- **`ImpactX`, `ImpactForce`, and `ImpactUID` are only valid inside `On Physics splash`.** Reading them outside the trigger handler returns the values from the most recent impact, which may be stale by many frames.
 
-- **Positive force pushes up; negative pushes down.** A stone dropping into water should use a negative force (the surface dips, then bounces back). A bubble surfacing from below would use a positive force.
+- **Positive strength pushes down, negative pushes up.** Use a positive strength for something landing in the water, and a negative one for something surfacing. Guides for earlier versions said the opposite, but the action itself has not changed.
 
 - **`Flatten Surface` takes a percentage.** `100` is a full reset, but smaller values reduce momentum too. `50` does not just halve the visible height; it also halves the stored column velocity, so the remaining motion is calmer as well as smaller.
 
-- **Auto-waves and physics auto-splash both bypass idle detection.** If you want the water to settle completely, set `Set auto-waves enabled → false` and `Set physics auto-splash enabled → false` first. The idle threshold alone will not stop a ticking simulation while either continuous system is active.
+- **Water never sleeps while auto-waves or Physics splashes are on.** Turn both off if you want it to settle completely.
 
-- **Do not push fixed-step settings to extremes without profiling.** Smaller fixed steps (for example `1/240`) increase precision but cost more CPU. Very high max catch-up steps can recover hitches better, but may create heavier single frames.
+- **Test before using extreme simulation steps.** Smaller steps are more precise but use more CPU.
 
-- **Use off-screen auto-wave lightweight mode only while hidden.** It is a high-gain performance saver for ambient off-screen water, but hidden ripple momentum and manual force dynamics are skipped while active.
+- **Use lightweight waves only while the water is hidden or far away.** They save CPU, but splashes are ignored.
 
-- **Physics splash settings use a strict priority order.** One instance override wins over the object type setting, and the object type setting wins over the water default. If a splash looks wrong, check the instance splash setting first.
-
-- **Object-type rules use picked object types in the event sheet; instance rules use UIDs.** `Set object-type splash setting` lets you pick an object directly in the event sheet, then choose **Force multiplier** or **Surface radius** in the **Setting** parameter. In script, you can still pass a string like `"Rock"`. `Set instance splash setting` still expects a numeric UID like `Rock.UID`.
+- **If a splash looks wrong, check for an object setting.** Picked instances win over the object setting, which wins over the default. **Reset object splash** clears both.
 
 - **`Spread` above 0.5 can cause instability.** Values in the range 0.4–0.5 are already aggressive. Values above 0.5 may cause the simulation to produce growing oscillations rather than decaying ones. If you see the water "exploding", reduce Spread first.
 
-- **Auto Physics overlap uses the object's current bounds.** If you move or scale the water object at runtime, the overlap test follows automatically because it reads `getBoundingBox()` each tick.
+- **Physics splashes follow the water object.** If you move or resize the water, objects splash at its new position.
 
 - **For very narrow water objects (< 100px wide), use fewer columns.** 64 columns on a 60px puddle means columns are less than 1px apart, which wastes computation and can produce aliasing artifacts in the wave shape. Drop to 8–16 for narrow objects.
 
-- **The mesh must have at least 2 rows.** Construct's mesh system does not support 1-row meshes. Requesting `SetMeshRows(1)` will silently clamp to 2.
+- **The mesh must have at least 2 rows.** Construct's mesh system does not support 1-row meshes. Lower values become 2.
 
 - **Save/load is automatic.** C3's `Save game` and `Load game` system actions trigger `_saveToJson` / `_loadFromJson` on the behavior. All wave state and parameters are preserved. You do not need to manually save or restore any 2DWater state.
+
+---
+
+## 18. Upgrading from Earlier Versions
+
+Your projects keep working. Every action, condition and expression from earlier versions still runs exactly as before. The ones below are now deprecated: they stay in your events, but Construct no longer lists them when you add new ones.
+
+| Deprecated | Use instead |
+|---|---|
+| Set tension, Set dampening, Set spread, Set max wave height | **Set water property** |
+| Set magnitude, Set period, Set wave length | **Set wave property** |
+| Set object-type splash setting | **Set object splash** with **All instances** |
+| Set instance splash setting | **Set object splash** with **Picked instances** |
+| Clear object-type splash setting, Clear instance splash setting | **Reset object splash** |
+| Set mesh columns, Set mesh rows, Set spread pass count, Set idle threshold, Set fixed simulation step, Set max simulation steps per tick | **Set performance property** |
+| `SurfaceNormal`, `SurfaceNormalAngle` | `SurfaceAngle` (equal to `SurfaceNormalAngle + 90`, but `0` when flat) |
+| `AutoWaveEnabled` | **Are auto-waves enabled** condition |
+| `MeshRows`, `FixedSimStep`, `MaxSimStepsPerTick`, `ObjectTypeSplashValue`, `InstanceSplashValue` | No replacement. Keep the value in a variable if you need it. |
+
+These were only renamed:
+
+| Before | Now |
+|---|---|
+| Apply splash force | **Splash** |
+| Set default splash setting | **Set splash property** |
+| Set physics auto-splash enabled | **Set Physics splashes enabled** |
+| Set off-screen auto-wave lightweight mode | **Set lightweight waves enabled** |
+| On Physics impact | **On Physics splash** |
+
+Water you add from now on starts with bigger auto-waves (magnitude 20 and wave length 400, previously 2 and 150). Water already in your projects keeps its values.

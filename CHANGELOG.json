@@ -58,5 +58,10 @@
     "added": "- Added \"Max Wave Height\" cap",
     "changed": "",
     "fixed": ""
+  },
+  "1.2.0.0": {
+    "added": "- Set object splash: give any object or family its own splash\n- SurfaceAngle expression to tilt floating objects\n- New example project with 8 short lessons",
+    "changed": "- Simpler actions: 24 down to 12, with dropdowns\n- Clearer names, e.g. Apply splash force is now Splash\n- New water starts with bigger auto-waves\n- Existing projects keep working: old actions still run but are hidden from the list",
+    "fixed": "- Guide now has the correct splash direction"
   }
 }

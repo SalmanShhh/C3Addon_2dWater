@@ -5,187 +5,117 @@
     "behaviors": {
       "salmanshh_2dwater": {
         "name": "2DWater",
-        "description": "Interactive 2D water for Sprites and Tiled Backgrounds with ripples, auto-waves, Physics splashes, buoyancy controls, and live surface queries.",
+        "description": "Interactive 2D water for Sprites and Tiled Backgrounds with ripples, auto-waves, Physics splashes, and expressions to float objects on the surface.",
         "help-url": "https://www.construct.net",
         "aceCategories": {
-          "Mesh_Control": "Mesh Control",
+          "Auto_Waves": "Auto-waves",
+          "Deprecated": "Deprecated",
           "Performance": "Performance",
-          "Physics_Splash_Settings": "Splash Physics Settings",
-          "Simulation_Control": "Simulation Control",
-          "Wave_Control": "Wave Control",
-          "Impact_Context": "Impact Context",
-          "State_Checks": "State Checks",
-          "Mesh_State": "Mesh State",
-          "Simulation_State": "Simulation State",
-          "Surface_Query": "Surface Query"
+          "Physics_Splashes": "Physics splashes",
+          "Water": "Water"
         },
         "properties": {
+          "enabled": {
+            "name": "Enabled",
+            "desc": "Turn the water on or off. While off, the surface freezes and uses almost no CPU."
+          },
           "tension": {
             "name": "Tension",
-            "desc": "Spring stiffness pulling each column toward its rest height. Low values produce slow, wide waves. High values produce tight, fast ripples."
+            "desc": "How springy the surface is. Low is slow and heavy, high is fast and tight. Usually 0.005 to 0.1."
           },
           "dampening": {
             "name": "Dampening",
-            "desc": "Energy decay per tick. High values produce thick, viscous water. Low values allow long oscillation."
+            "desc": "How quickly the water calms down. Low keeps moving for longer, high is thick like honey or lava. Usually 0.005 to 0.1."
           },
           "spread": {
             "name": "Spread",
-            "desc": "Lateral propagation rate between adjacent columns. Controls how fast a disturbance travels horizontally."
-          },
-          "meshColumns": {
-            "name": "Mesh Columns",
-            "desc": "Number of simulation columns and mesh control points on the top row. Minimum 2, clamped at init. Can be changed at runtime via SetMeshColumns."
-          },
-          "meshRows": {
-            "name": "Mesh Rows",
-            "desc": "Number of mesh rows. Only row 0 (the top edge) is deformed by the simulation. Minimum 2, clamped at init."
-          },
-          "autoWaves": {
-            "name": "Enable Auto-Waves",
-            "desc": "Continuously drives sinusoidal surface motion without any ApplyForce calls. When enabled, idle detection is bypassed."
-          },
-          "waveLength": {
-            "name": "Wave Length",
-            "desc": "Spatial wavelength of auto-waves in pixels."
-          },
-          "period": {
-            "name": "Period",
-            "desc": "Time in seconds for one full auto-wave cycle. Setting to 0 freezes phase accumulation."
-          },
-          "magnitude": {
-            "name": "Magnitude",
-            "desc": "Amplitude of auto-waves in pixels above the rest surface."
-          },
-          "autoPhysicsForce": {
-            "name": "Auto Physics Splash",
-            "desc": "When enabled, automatically applies a splash impulse when a Physics-behavior instance overlaps the water object. You can exclude specific instances from auto-splash with the ClearInstanceSplashSetting action."
-          },
-          "physicsForceMultiplier": {
-            "name": "Physics Splash Force Multiplier",
-            "desc": "Scales the impacting instance's velocityY to a splash force magnitude."
-          },
-          "physicsSurfaceRadius": {
-            "name": "Physics Splash Surface Radius",
-            "desc": "Horizontal splash radius in pixels for Physics auto-impacts."
-          },
-          "idleThreshold": {
-            "name": "Idle Threshold",
-            "desc": "Maximum absolute column speed below which the simulation is considered at rest and ticking halts. 0 disables idle detection. Isn't used when Auto-Waves is enabled."
-          },
-          "spreadPassCount": {
-            "name": "Spread Pass Count",
-            "desc": "Number of lateral spread iterations per tick. Min 1, max 16. Reduce for background water."
-          },
-          "enabled": {
-            "name": "Enabled",
-            "desc": "Whether the water behavior is active. When disabled, the simulation is paused."
+            "desc": "How fast ripples travel sideways, from 0 to 0.5."
           },
           "maxWaveHeight": {
-            "name": "Max Wave Height",
-            "desc": "Caps how far the surface may displace from rest, in pixels, in either direction (peak height and trough depth). Prevents extreme spikes from large splash forces. Set to 0 to disable the cap. If using Auto-Waves, set this to 0 or to at least the wave Magnitude to avoid clipping the waves flat."
+            "name": "Max wave height",
+            "desc": "The furthest the surface can move up or down, in pixels. Stops big splashes from spiking. 0 means no limit. With auto-waves on, use at least their magnitude."
+          },
+          "autoWaves": {
+            "name": "Auto-waves",
+            "desc": "Make waves roll across the surface all the time, without any events."
+          },
+          "magnitude": {
+            "name": "Wave magnitude",
+            "desc": "Height of the waves, in pixels. Spread flattens waves, so if they look too low, raise this or lower Spread."
+          },
+          "period": {
+            "name": "Wave period",
+            "desc": "Time for one wave to pass, in seconds. Lower is faster, 0 freezes the waves."
+          },
+          "waveLength": {
+            "name": "Wave length",
+            "desc": "Distance from one wave to the next, in pixels. Longer waves also look higher."
+          },
+          "autoPhysicsForce": {
+            "name": "Physics splashes",
+            "desc": "Splash automatically when an object with the Physics behavior enters the water. To leave an object out, set its splash strength to 0 with the Set object splash action."
+          },
+          "physicsForceMultiplier": {
+            "name": "Splash strength",
+            "desc": "How hard Physics objects splash. The falling speed is multiplied by this."
+          },
+          "physicsSurfaceRadius": {
+            "name": "Splash radius",
+            "desc": "How far each splash reaches to either side, in pixels."
+          },
+          "meshColumns": {
+            "name": "Mesh columns",
+            "desc": "Surface detail. More columns are smoother but use more CPU. Fewer columns also flatten waves and carry ripples further. At least 2."
+          },
+          "meshRows": {
+            "name": "Mesh rows",
+            "desc": "Vertical mesh detail. Only the top row moves, so 2 is enough for most projects."
+          },
+          "spreadPassCount": {
+            "name": "Spread passes",
+            "desc": "How many times ripples spread each step, from 1 to 16. Lower uses less CPU, good for background water."
+          },
+          "idleThreshold": {
+            "name": "Idle threshold",
+            "desc": "Water moving slower than this goes to sleep to save CPU. 0 means it never sleeps. Not used while auto-waves or Physics splashes are on."
           }
         },
         "actions": {
-          "SetMeshColumns": {
-            "list-name": "Set mesh columns",
-            "display-text": "Set mesh columns to {0}",
-            "description": "Changes the number of simulation columns at runtime. Wave state is resampled. Do not call every tick.",
-            "params": {
-              "columns": {
-                "name": "Columns",
-                "desc": "Number of columns. Values below 2 are clamped to 2."
-              }
-            }
-          },
-          "SetMeshRows": {
-            "list-name": "Set mesh rows",
-            "display-text": "Set mesh rows to {0}",
-            "description": "Changes the number of mesh rows at runtime. Column simulation state is preserved. Do not call every tick.",
-            "params": {
-              "rows": {
-                "name": "Rows",
-                "desc": "Number of rows. Values below 2 are clamped to 2."
-              }
-            }
-          },
-          "SetFixedSimStep": {
-            "list-name": "Set fixed simulation step",
-            "display-text": "Set fixed simulation step to {0} seconds",
-            "description": "Sets the fixed simulation step in seconds. Clamped to [1/240FPS, 1/15FPS].",
-            "params": {
-              "seconds": {
-                "name": "Seconds",
-                "desc": "Fixed simulation step size in seconds."
-              }
-            }
-          },
-          "SetIdleThreshold": {
-            "list-name": "Set idle threshold",
-            "display-text": "Set idle threshold to {0}",
-            "description": "Sets the idle detection speed threshold at runtime. 0 disables idle detection.",
-            "params": {
-              "threshold": {
-                "name": "Threshold",
-                "desc": "Max absolute column speed to be considered idle."
-              }
-            }
-          },
-          "SetMaxSimStepsPerTick": {
-            "list-name": "Set max simulation steps per tick",
-            "display-text": "Set max simulation steps per tick to {0}",
-            "description": "Sets the maximum fixed simulation steps processed per tick. Clamped to [1, 20]. Higher values recover from hitches better but can increase per-frame cost.",
-            "params": {
-              "steps": {
-                "name": "Steps",
-                "desc": "Maximum fixed simulation steps processed per tick."
-              }
-            }
-          },
-          "SetOffscreenAutoWaveLightweightModeEnabled": {
-            "list-name": "Set off-screen auto-wave lightweight mode",
-            "display-text": "Set off-screen auto-wave lightweight mode to {0}",
-            "description": "Performance saver for off-screen water with auto-waves. When enabled, the behavior only advances wave phase and reconstructs the surface directly, skipping spring/spread simulation. Trade-off: hidden ripple dynamics and force interactions are not simulated while this mode is active.",
+          "SetAutoWavesEnabled": {
+            "list-name": "Set auto-waves enabled",
+            "display-text": "Set auto-waves enabled to [i]{0}[/i]",
+            "description": "Turn the continuous rolling waves on or off.",
             "params": {
               "enabled": {
                 "name": "Enabled",
-                "desc": "True to enable off-screen auto-wave lightweight mode."
+                "desc": "Tick to turn auto-waves on, untick to turn them off."
               }
             }
           },
-          "SetSpreadPassCount": {
-            "list-name": "Set spread pass count",
-            "display-text": "Set spread pass count to {0}",
-            "description": "Sets the number of spread pass iterations per tick. Clamped to [1, 16].",
+          "SetWaveProperty": {
+            "list-name": "Set wave property",
+            "display-text": "Set wave [i]{0}[/i] to [i]{1}[/i]",
+            "description": "Change the size and speed of the auto-waves: magnitude, period or wave length.",
             "params": {
-              "count": {
-                "name": "Count",
-                "desc": "Number of spread iterations."
-              }
-            }
-          },
-          "ApplyForce": {
-            "list-name": "Apply splash force",
-            "display-text": "Apply splash force at X {0} with force {1} and radius {2}",
-            "description": "Applies a vertical impulse to the water surface at a world X coordinate. Does not require any object or Physics behavior — use this to manually trigger splashes from events or script.",
-            "params": {
-              "x": {
-                "name": "X",
-                "desc": "World X coordinate of the impact."
+              "property": {
+                "name": "Property",
+                "desc": "Magnitude: height in pixels, before Spread flattens it. Period: seconds for one wave. Wave length: distance between waves in pixels.",
+                "items": {
+                  "magnitude": "Magnitude",
+                  "period": "Period",
+                  "wave_length": "Wave length"
+                }
               },
-              "force": {
-                "name": "Force",
-                "desc": "Force magnitude. Positive = upward displacement, negative = downward."
-              },
-              "surface": {
-                "name": "Radius",
-                "desc": "Horizontal impact radius in pixels."
+              "value": {
+                "name": "Value",
+                "desc": "The new value: pixels for magnitude and wave length, seconds for period."
               }
             }
           },
           "ClearInstanceSplashSetting": {
             "list-name": "Clear instance splash setting",
             "display-text": "Clear splash setting {1} for UID {0}",
-            "description": "Removes the per-instance override for the chosen setting, falling back to the object-type override or water default. Only relevant if the instance has the Physics behavior attached.",
+            "description": "Deprecated, use Reset object splash instead. Removes the per-instance override for the chosen setting, falling back to the object-type override or water default. Only relevant if the instance has the Physics behavior attached.",
             "params": {
               "uid": {
                 "name": "UID",
@@ -204,7 +134,7 @@
           "ClearObjectTypeSplashSetting": {
             "list-name": "Clear object-type splash setting",
             "display-text": "Clear splash setting {1} for {0}",
-            "description": "Removes the object-type override for the chosen setting, reverting to the water default. Only relevant for objects that have the Physics behavior attached.",
+            "description": "Deprecated, use Reset object splash instead. Removes the object-type override for the chosen setting, reverting to the water default. Only relevant for objects that have the Physics behavior attached.",
             "params": {
               "objectTypeName": {
                 "name": "Object type",
@@ -220,29 +150,43 @@
               }
             }
           },
-          "SetDefaultSplashSetting": {
-            "list-name": "Set default splash setting",
-            "display-text": "Set default splash setting {0} to {1}",
-            "description": "Sets the water-wide fallback value for a splash setting. Applies to all objects with the Physics behavior that enter the water, unless overridden per object type or per UID.",
+          "SetDampening": {
+            "list-name": "Set dampening",
+            "display-text": "Set dampening to {0}",
+            "description": "Deprecated, use Set water property instead. Sets the energy decay rate at runtime.",
             "params": {
-              "setting": {
-                "name": "Setting",
-                "desc": "Which splash setting to change.",
-                "items": {
-                  "force_multiplier": "Force multiplier",
-                  "surface_radius": "Surface radius"
-                }
-              },
-              "value": {
-                "name": "Value",
-                "desc": "New value for the selected splash setting."
+              "dampening": {
+                "name": "Dampening",
+                "desc": "Energy decay rate."
+              }
+            }
+          },
+          "SetFixedSimStep": {
+            "list-name": "Set fixed simulation step",
+            "display-text": "Set fixed simulation step to {0} seconds",
+            "description": "Deprecated, use Set performance property instead. Sets the fixed simulation step in seconds. Clamped to [1/240FPS, 1/15FPS].",
+            "params": {
+              "seconds": {
+                "name": "Seconds",
+                "desc": "Fixed simulation step size in seconds."
+              }
+            }
+          },
+          "SetIdleThreshold": {
+            "list-name": "Set idle threshold",
+            "display-text": "Set idle threshold to {0}",
+            "description": "Deprecated, use Set performance property instead. Sets the idle detection speed threshold at runtime. 0 disables idle detection.",
+            "params": {
+              "threshold": {
+                "name": "Threshold",
+                "desc": "Max absolute column speed to be considered idle."
               }
             }
           },
           "SetInstanceSplashSetting": {
             "list-name": "Set instance splash setting",
             "display-text": "Set splash setting {1} for UID {0} to {2}",
-            "description": "Overrides a splash setting for a single instance by UID. Only affects the instance if it has the Physics behavior attached. Takes priority over any object-type or water default.",
+            "description": "Deprecated, use Set object splash instead. Overrides a splash setting for a single instance by UID. Only affects the instance if it has the Physics behavior attached. Takes priority over any object-type or water default.",
             "params": {
               "uid": {
                 "name": "UID",
@@ -262,10 +206,65 @@
               }
             }
           },
+          "SetMagnitude": {
+            "list-name": "Set magnitude",
+            "display-text": "Set magnitude to {0}",
+            "description": "Deprecated, use Set wave property instead. Sets the auto-wave amplitude in pixels.",
+            "params": {
+              "magnitude": {
+                "name": "Magnitude",
+                "desc": "Amplitude in pixels."
+              }
+            }
+          },
+          "SetMaxSimStepsPerTick": {
+            "list-name": "Set max simulation steps per tick",
+            "display-text": "Set max simulation steps per tick to {0}",
+            "description": "Deprecated, use Set performance property instead. Sets the maximum fixed simulation steps processed per tick. Clamped to [1, 20]. Higher values recover from hitches better but can increase per-frame cost.",
+            "params": {
+              "steps": {
+                "name": "Steps",
+                "desc": "Maximum fixed simulation steps processed per tick."
+              }
+            }
+          },
+          "SetMaxWaveHeight": {
+            "list-name": "Set max wave height",
+            "display-text": "Set max wave height to {0}",
+            "description": "Deprecated, use Set water property instead. Caps how far the surface may displace from rest, in pixels, in either direction. Prevents extreme spikes from large splash forces. Set to 0 to disable the cap.",
+            "params": {
+              "maxWaveHeight": {
+                "name": "Max wave height",
+                "desc": "Maximum surface displacement from rest in pixels (either direction). 0 disables the cap."
+              }
+            }
+          },
+          "SetMeshColumns": {
+            "list-name": "Set mesh columns",
+            "display-text": "Set mesh columns to {0}",
+            "description": "Deprecated, use Set performance property instead. Changes the number of simulation columns at runtime. Wave state is resampled. Do not call every tick.",
+            "params": {
+              "columns": {
+                "name": "Columns",
+                "desc": "Number of columns. Values below 2 are clamped to 2."
+              }
+            }
+          },
+          "SetMeshRows": {
+            "list-name": "Set mesh rows",
+            "display-text": "Set mesh rows to {0}",
+            "description": "Deprecated, use Set performance property instead. Changes the number of mesh rows at runtime. Column simulation state is preserved. Do not call every tick.",
+            "params": {
+              "rows": {
+                "name": "Rows",
+                "desc": "Number of rows. Values below 2 are clamped to 2."
+              }
+            }
+          },
           "SetObjectTypeSplashSetting": {
             "list-name": "Set object-type splash setting",
             "display-text": "Set splash setting {1} for {0} to {2}",
-            "description": "Overrides a splash setting for all instances of the chosen object type. Only affects objects that have the Physics behavior attached. Takes priority over the water default but can be overridden per UID.",
+            "description": "Deprecated, use Set object splash instead. Overrides a splash setting for all instances of the chosen object type. Only affects objects that have the Physics behavior attached. Takes priority over the water default but can be overridden per UID.",
             "params": {
               "objectTypeName": {
                 "name": "Object type",
@@ -285,109 +284,10 @@
               }
             }
           },
-          "SetPhysicsAutoSplashEnabled": {
-            "list-name": "Set physics auto-splash enabled",
-            "display-text": "Set physics auto-splash to {0}",
-            "description": "Enables or disables automatic splash detection. When enabled, the water monitors all objects with the Physics behavior and creates splashes when they enter or exit the water surface. Objects must have the Physics behavior attached to be detected.",
-            "params": {
-              "enabled": {
-                "name": "Enabled",
-                "desc": "True to enable auto-splash detection for Physics-behavior objects."
-              }
-            }
-          },
-          "FlattenSurface": {
-            "list-name": "Flatten surface",
-            "display-text": "Flatten surface by {0}%",
-            "description": "Instantly moves the current surface toward flat by a percentage. 100 fully flattens it; 0 leaves it unchanged.",
-            "params": {
-              "percentage": {
-                "name": "Percentage",
-                "desc": "How much of the current disturbance to remove. Clamped from 0 to 100."
-              }
-            }
-          },
-          "SetDampening": {
-            "list-name": "Set dampening",
-            "display-text": "Set dampening to {0}",
-            "description": "Sets the energy decay rate at runtime.",
-            "params": {
-              "dampening": {
-                "name": "Dampening",
-                "desc": "Energy decay rate."
-              }
-            }
-          },
-          "SetEnabled": {
-            "list-name": "Set enabled",
-            "display-text": "Set enabled to {0}",
-            "description": "Enables or disables the water behavior. When disabled, the simulation is paused and ticking stops.",
-            "params": {
-              "enabled": {
-                "name": "Enabled",
-                "desc": "True to enable the behavior, false to disable it."
-              }
-            }
-          },
-          "SetSpread": {
-            "list-name": "Set spread",
-            "display-text": "Set spread to {0}",
-            "description": "Sets the lateral propagation rate at runtime.",
-            "params": {
-              "spread": {
-                "name": "Spread",
-                "desc": "Lateral propagation rate."
-              }
-            }
-          },
-          "SetTension": {
-            "list-name": "Set tension",
-            "display-text": "Set tension to {0}",
-            "description": "Sets the spring constant at runtime.",
-            "params": {
-              "tension": {
-                "name": "Tension",
-                "desc": "Spring stiffness value."
-              }
-            }
-          },
-          "SetAutoWavesEnabled": {
-            "list-name": "Set auto-waves enabled",
-            "display-text": "Set auto-waves enabled to {0}",
-            "description": "Enables or disables auto-wave oscillation.",
-            "params": {
-              "enabled": {
-                "name": "Enabled",
-                "desc": "True to enable auto-waves."
-              }
-            }
-          },
-          "SetMagnitude": {
-            "list-name": "Set magnitude",
-            "display-text": "Set magnitude to {0}",
-            "description": "Sets the auto-wave amplitude in pixels.",
-            "params": {
-              "magnitude": {
-                "name": "Magnitude",
-                "desc": "Amplitude in pixels."
-              }
-            }
-          },
-          "SetMaxWaveHeight": {
-            "list-name": "Set max wave height",
-            "display-text": "Set max wave height to {0}",
-            "description": "Caps how far the surface may displace from rest, in pixels, in either direction. Prevents extreme spikes from large splash forces. Set to 0 to disable the cap.",
-            "params": {
-              "maxWaveHeight": {
-                "name": "Max wave height",
-                "desc": "Maximum surface displacement from rest in pixels (either direction). 0 disables the cap."
-              }
-            }
-          },
           "SetPeriod": {
             "list-name": "Set period",
             "display-text": "Set period to {0}",
-            "description": "Sets the auto-wave cycle duration in seconds. 0 freezes phase accumulation.",
+            "description": "Deprecated, use Set wave property instead. Sets the auto-wave cycle duration in seconds. 0 freezes phase accumulation.",
             "params": {
               "period": {
                 "name": "Period",
@@ -395,94 +295,278 @@
               }
             }
           },
+          "SetSpread": {
+            "list-name": "Set spread",
+            "display-text": "Set spread to {0}",
+            "description": "Deprecated, use Set water property instead. Sets the lateral propagation rate at runtime.",
+            "params": {
+              "spread": {
+                "name": "Spread",
+                "desc": "Lateral propagation rate."
+              }
+            }
+          },
+          "SetSpreadPassCount": {
+            "list-name": "Set spread pass count",
+            "display-text": "Set spread pass count to {0}",
+            "description": "Deprecated, use Set performance property instead. Sets the number of spread pass iterations per tick. Clamped to [1, 16].",
+            "params": {
+              "count": {
+                "name": "Count",
+                "desc": "Number of spread iterations."
+              }
+            }
+          },
+          "SetTension": {
+            "list-name": "Set tension",
+            "display-text": "Set tension to {0}",
+            "description": "Deprecated, use Set water property instead. Sets the spring constant at runtime.",
+            "params": {
+              "tension": {
+                "name": "Tension",
+                "desc": "Spring stiffness value."
+              }
+            }
+          },
           "SetWaveLength": {
             "list-name": "Set wave length",
             "display-text": "Set wave length to {0}",
-            "description": "Sets the spatial wavelength of auto-waves in pixels.",
+            "description": "Deprecated, use Set wave property instead. Sets the spatial wavelength of auto-waves in pixels.",
             "params": {
               "waveLength": {
                 "name": "Wave Length",
                 "desc": "Spatial wavelength in pixels."
               }
             }
-          }
-        },
-        "conditions": {
-          "OnPhysicsImpact": {
-            "list-name": "On Physics impact",
-            "display-text": "On Physics impact (UID filter: {0})",
-            "description": "Fires once per Physics instance per surface zone entry. Pass 0 to fire for any impacting instance.",
+          },
+          "SetOffscreenAutoWaveLightweightModeEnabled": {
+            "list-name": "Set lightweight waves enabled",
+            "display-text": "Set lightweight waves enabled to [i]{0}[/i]",
+            "description": "Save CPU by drawing only the auto-waves and ignoring splashes. Good for off-screen or background water.",
             "params": {
-              "instanceUID": {
-                "name": "Instance UID",
-                "desc": "UID to filter for, or 0 for any."
+              "enabled": {
+                "name": "Enabled",
+                "desc": "Tick to draw auto-waves only, untick for full water with splashes."
               }
             }
           },
-          "IsAutoWavesEnabled": {
-            "list-name": "Is auto-waves enabled",
-            "display-text": "Auto-waves is enabled",
-            "description": "True if auto-wave oscillation is currently active.",
-            "params": {}
+          "SetPerformanceProperty": {
+            "list-name": "Set performance property",
+            "display-text": "Set [i]{0}[/i] to [i]{1}[/i]",
+            "description": "Change an advanced setting to save CPU: mesh columns, mesh rows, spread passes, idle threshold, simulation step or max steps per tick.",
+            "params": {
+              "property": {
+                "name": "Property",
+                "desc": "Mesh columns: surface detail. Spread passes: how far ripples reach (1 to 16). Idle threshold: speed at which the water sleeps. Simulation step: in seconds.",
+                "items": {
+                  "mesh_columns": "Mesh columns",
+                  "mesh_rows": "Mesh rows",
+                  "spread_passes": "Spread passes",
+                  "idle_threshold": "Idle threshold",
+                  "simulation_step": "Simulation step",
+                  "max_steps_per_tick": "Max simulation steps per tick"
+                }
+              },
+              "value": {
+                "name": "Value",
+                "desc": "The new value. Avoid changing mesh columns or rows every tick."
+              }
+            }
           },
-          "IsEnabled": {
-            "list-name": "Is enabled",
-            "display-text": "Behavior is enabled",
-            "description": "True if the water behavior is currently enabled.",
+          "ResetObjectSplash": {
+            "list-name": "Reset object splash",
+            "display-text": "Reset [i]{0}[/i] splash ([i]{1}[/i])",
+            "description": "Remove an object's own splash strength and radius, so it uses the default splash again.",
+            "params": {
+              "object": {
+                "name": "Object",
+                "desc": "Object with the Physics behavior. Families work too."
+              },
+              "applyTo": {
+                "name": "Apply to",
+                "desc": "All: every instance, including ones created later. Picked: only the instances picked by this event.",
+                "items": {
+                  "all": "All instances",
+                  "picked": "Picked instances"
+                }
+              }
+            }
+          },
+          "SetDefaultSplashSetting": {
+            "list-name": "Set splash property",
+            "display-text": "Set splash [i]{0}[/i] to [i]{1}[/i]",
+            "description": "Change the strength or radius of automatic Physics splashes, for every object without its own setting.",
+            "params": {
+              "setting": {
+                "name": "Property",
+                "desc": "Which splash property to change.",
+                "items": {
+                  "force_multiplier": "Strength",
+                  "surface_radius": "Radius"
+                }
+              },
+              "value": {
+                "name": "Value",
+                "desc": "Strength: multiplies the falling speed, 0.05 is the default and 0 means no splash. Radius: in pixels."
+              }
+            }
+          },
+          "SetObjectSplash": {
+            "list-name": "Set object splash",
+            "display-text": "Set [i]{0}[/i] splash [i]{1}[/i] to [i]{2}[/i] ([i]{3}[/i])",
+            "description": "Give an object its own splash strength or radius, so rocks can splash more than leaves.",
+            "params": {
+              "object": {
+                "name": "Object",
+                "desc": "Object with the Physics behavior. Families work too."
+              },
+              "property": {
+                "name": "Property",
+                "desc": "Which splash property to change.",
+                "items": {
+                  "strength": "Strength",
+                  "radius": "Radius"
+                }
+              },
+              "value": {
+                "name": "Value",
+                "desc": "Strength: multiplies the falling speed, 0.05 is the default and 0 means no splash. Radius: in pixels."
+              },
+              "applyTo": {
+                "name": "Apply to",
+                "desc": "All: every instance, including ones created later. Picked: only the instances picked by this event.",
+                "items": {
+                  "all": "All instances",
+                  "picked": "Picked instances"
+                }
+              }
+            }
+          },
+          "SetPhysicsAutoSplashEnabled": {
+            "list-name": "Set Physics splashes enabled",
+            "display-text": "Set Physics splashes enabled to [i]{0}[/i]",
+            "description": "Turn automatic splashes on or off. While on, any object with the Physics behavior splashes when it enters the water.",
+            "params": {
+              "enabled": {
+                "name": "Enabled",
+                "desc": "Tick to turn automatic Physics splashes on, untick to turn them off."
+              }
+            }
+          },
+          "ApplyForce": {
+            "list-name": "Splash",
+            "display-text": "Splash at X [i]{0}[/i] with strength [i]{1}[/i] and radius [i]{2}[/i]",
+            "description": "Make a splash anywhere along the surface. Works with any object, no Physics needed.",
+            "params": {
+              "x": {
+                "name": "X",
+                "desc": "X position of the splash in the layout, e.g. Player.X."
+              },
+              "force": {
+                "name": "Strength",
+                "desc": "How hard to push the surface. Positive pushes it down (like something landing), negative pushes it up. Try 5 to 50."
+              },
+              "surface": {
+                "name": "Radius",
+                "desc": "How far the splash reaches to each side, in pixels."
+              }
+            }
+          },
+          "FlattenSurface": {
+            "list-name": "Flatten surface",
+            "display-text": "Flatten surface by [i]{0}[/i]%",
+            "description": "Instantly calm the water. 100 makes it completely flat, 50 halves the waves.",
+            "params": {
+              "percentage": {
+                "name": "Percentage",
+                "desc": "How much to calm the water, from 0 (no change) to 100 (completely flat)."
+              }
+            }
+          },
+          "SetEnabled": {
+            "list-name": "Set enabled",
+            "display-text": "Set enabled to [i]{0}[/i]",
+            "description": "Turn the water on or off. While off, the surface freezes and uses no CPU.",
+            "params": {
+              "enabled": {
+                "name": "Enabled",
+                "desc": "Tick to turn the water on, untick to turn it off."
+              }
+            }
+          },
+          "SetWaterProperty": {
+            "list-name": "Set water property",
+            "display-text": "Set water [i]{0}[/i] to [i]{1}[/i]",
+            "description": "Change how the water feels: tension, dampening, spread or max wave height.",
+            "params": {
+              "property": {
+                "name": "Property",
+                "desc": "Tension: how springy. Dampening: how fast it calms down. Spread: how fast ripples travel. Max wave height: limit in pixels, 0 for none.",
+                "items": {
+                  "tension": "Tension",
+                  "dampening": "Dampening",
+                  "spread": "Spread",
+                  "max_wave_height": "Max wave height"
+                }
+              },
+              "value": {
+                "name": "Value",
+                "desc": "The new value. Tension and dampening are usually 0.005 to 0.1, spread 0 to 0.5."
+              }
+            }
+          }
+        },
+        "conditions": {
+          "IsAutoWavesEnabled": {
+            "list-name": "Are auto-waves enabled",
+            "display-text": "Are auto-waves enabled",
+            "description": "True if the continuous rolling waves are turned on.",
             "params": {}
           },
           "IsIdle": {
             "list-name": "Is idle",
-            "display-text": "Simulation is idle",
-            "description": "True if the simulation has stopped ticking due to idle detection.",
+            "display-text": "Is idle",
+            "description": "True if the water has settled and is not using any CPU. It never settles while auto-waves or Physics splashes are enabled.",
             "params": {}
           },
           "IsPhysicsAutoForceEnabled": {
-            "list-name": "Is Physics auto-force enabled",
-            "display-text": "Physics auto-force is enabled",
-            "description": "True if Physics auto-force detection is currently active.",
+            "list-name": "Are Physics splashes enabled",
+            "display-text": "Are Physics splashes enabled",
+            "description": "True if automatic Physics splashes are turned on.",
+            "params": {}
+          },
+          "OnPhysicsImpact": {
+            "list-name": "On Physics splash",
+            "display-text": "On Physics splash (object UID: [i]{0}[/i])",
+            "description": "Triggered when an object with the Physics behavior enters the water. To pick that object, add its Pick by unique ID condition using ImpactUID.",
+            "params": {
+              "instanceUID": {
+                "name": "Object UID",
+                "desc": "UID of the only object to trigger for, or 0 for any object."
+              }
+            }
+          },
+          "IsEnabled": {
+            "list-name": "Is enabled",
+            "display-text": "Is enabled",
+            "description": "True if the water is turned on.",
             "params": {}
           }
         },
         "expressions": {
-          "ImpactForce": {
-            "translated-name": "ImpactForce",
-            "description": "The computed force applied to the surface. Valid inside OnPhysicsImpact only.",
-            "params": {}
-          },
-          "ImpactUID": {
-            "translated-name": "ImpactUID",
-            "description": "UID of the impacting Physics instance. Valid inside OnPhysicsImpact only.",
-            "params": {}
-          },
-          "ImpactX": {
-            "translated-name": "ImpactX",
-            "description": "World X coordinate of the Physics impact. Valid inside OnPhysicsImpact only.",
-            "params": {}
-          },
-          "MeshColumns": {
-            "translated-name": "MeshColumns",
-            "description": "Current number of simulation columns.",
-            "params": {}
-          },
-          "MeshRows": {
-            "translated-name": "MeshRows",
-            "description": "Current number of mesh rows.",
+          "AutoWaveEnabled": {
+            "translated-name": "AutoWaveEnabled",
+            "description": "Deprecated, use the Are auto-waves enabled condition instead. 1 if auto-waves are currently enabled, 0 if disabled.",
             "params": {}
           },
           "FixedSimStep": {
             "translated-name": "FixedSimStep",
-            "description": "Current fixed simulation step in seconds.",
-            "params": {}
-          },
-          "MaxSimStepsPerTick": {
-            "translated-name": "MaxSimStepsPerTick",
-            "description": "Current max fixed simulation steps processed per tick.",
+            "description": "Deprecated. Current fixed simulation step in seconds.",
             "params": {}
           },
           "InstanceSplashValue": {
             "translated-name": "InstanceSplashValue",
-            "description": "Returns the effective splash setting value for the given UID, resolving UID override first, then object-type override, then water default. Does not require the Physics behavior to query.",
+            "description": "Deprecated. Returns the effective splash setting value for the given UID, resolving UID override first, then object-type override, then water default. Does not require the Physics behavior to query.",
             "params": {
               "uid": {
                 "name": "UID",
@@ -494,9 +578,19 @@
               }
             }
           },
+          "MaxSimStepsPerTick": {
+            "translated-name": "MaxSimStepsPerTick",
+            "description": "Deprecated. Current max fixed simulation steps processed per tick.",
+            "params": {}
+          },
+          "MeshRows": {
+            "translated-name": "MeshRows",
+            "description": "Deprecated. Current number of mesh rows.",
+            "params": {}
+          },
           "ObjectTypeSplashValue": {
             "translated-name": "ObjectTypeSplashValue",
-            "description": "Returns the effective splash setting value for the given object type (or its name), applying the object-type override if set, then falling back to the water default. Does not require the Physics behavior to query.",
+            "description": "Deprecated. Returns the effective splash setting value for the given object type (or its name), applying the object-type override if set, then falling back to the water default. Does not require the Physics behavior to query.",
             "params": {
               "objectTypeName": {
                 "name": "Object type",
@@ -508,14 +602,9 @@
               }
             }
           },
-          "AutoWaveEnabled": {
-            "translated-name": "AutoWaveEnabled",
-            "description": "1 if auto-waves are currently enabled, 0 if disabled.",
-            "params": {}
-          },
           "SurfaceNormal": {
             "translated-name": "SurfaceNormal",
-            "description": "Upward surface normal angle in radians for the water surface at world X position x.",
+            "description": "Deprecated, use SurfaceAngle(x) - 90 instead (in degrees). Upward surface normal angle in radians for the water surface at world X position x.",
             "params": {
               "x": {
                 "name": "X",
@@ -525,28 +614,58 @@
           },
           "SurfaceNormalAngle": {
             "translated-name": "SurfaceNormalAngle",
-            "description": "Upward surface normal angle in degrees from 0 to 360 for the water surface at world X position x.",
+            "description": "Deprecated, use SurfaceAngle(x) - 90 instead. Upward surface normal angle in degrees from 0 to 360 for the water surface at world X position x.",
             "params": {
               "x": {
                 "name": "X",
                 "desc": "World X coordinate."
+              }
+            }
+          },
+          "MeshColumns": {
+            "translated-name": "MeshColumns",
+            "description": "The current number of mesh columns.",
+            "params": {}
+          },
+          "ImpactForce": {
+            "translated-name": "ImpactForce",
+            "description": "How strong the splash was. Use in On Physics splash.",
+            "params": {}
+          },
+          "ImpactUID": {
+            "translated-name": "ImpactUID",
+            "description": "UID of the object that entered the water. Use in On Physics splash.",
+            "params": {}
+          },
+          "ImpactX": {
+            "translated-name": "ImpactX",
+            "description": "X position of the splash. Use in On Physics splash.",
+            "params": {}
+          },
+          "MaxWaveHeight": {
+            "translated-name": "MaxWaveHeight",
+            "description": "The current max wave height, in pixels. 0 means no limit.",
+            "params": {}
+          },
+          "SurfaceAngle": {
+            "translated-name": "SurfaceAngle",
+            "description": "Slope of the water surface at an X position, in degrees. 0 is flat. Use it with Set angle to tilt floating objects.",
+            "params": {
+              "x": {
+                "name": "X",
+                "desc": "X position in the layout."
               }
             }
           },
           "SurfaceY": {
             "translated-name": "SurfaceY",
-            "description": "World Y of the water surface at world X position x.",
+            "description": "Y position of the water surface at an X position. Use it to float objects or check if something is underwater.",
             "params": {
               "x": {
                 "name": "X",
-                "desc": "World X coordinate."
+                "desc": "X position in the layout."
               }
             }
-          },
-          "MaxWaveHeight": {
-            "translated-name": "MaxWaveHeight",
-            "description": "Current max wave height cap in pixels (displacement from rest, either direction). 0 means the cap is disabled.",
-            "params": {}
           }
         }
       }

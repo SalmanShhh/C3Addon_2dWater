@@ -60,6 +60,31 @@ function fastSin(angle) {
 // on _release so it cannot outlive a layout restart with stale references.
 const _physicsBehCache = new Map();
 
+// Combo items of the "Set … property" actions, in declaration order. Events pass
+// a combo as its index, scripts may pass the string id, so both are resolved
+// against these lists (see resolveCombo). Only ever append to them.
+const WATER_PROPERTIES = ["tension", "dampening", "spread", "max_wave_height"];
+const WAVE_PROPERTIES = ["magnitude", "period", "wave_length"];
+const PERFORMANCE_PROPERTIES = [
+  "mesh_columns",
+  "mesh_rows",
+  "spread_passes",
+  "idle_threshold",
+  "simulation_step",
+  "max_steps_per_tick",
+];
+const SPLASH_PROPERTIES = ["strength", "radius"];
+const APPLY_TO = ["all", "picked"];
+
+// Returns the item id for a combo index or string id, or "" when unknown.
+function resolveCombo(items, value) {
+  if (typeof value === "string") {
+    const key = value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    return items.includes(key) ? key : "";
+  }
+  return items[value] ?? "";
+}
+
 export default function (parentClass) {
   return class extends parentClass {
     // ── Lifecycle & initialization ──────────────────────────────────────────
@@ -67,37 +92,43 @@ export default function (parentClass) {
     constructor() {
       super();
 
-      // ── Read init properties (indices match config.caw.js declaration order) ──
-      // 0:tension 1:dampening 2:spread 3:meshColumns 4:meshRows 5:autoWaves
-      // 6:waveLength 7:period 8:magnitude 9:autoPhysicsForce 10:physicsForceMultiplier
-      // 11:physicsSurfaceRadius 12:idleThreshold 13:spreadPassCount 14:enabled
-      // 15:maxWaveHeight
-      const properties = this._getInitProperties();
+      // ── Read init properties (order must match config.caw.js) ──
+      const [
+        // Water
+        enabled, tension, dampening, spread, maxWaveHeight,
+        // Auto-waves
+        autoWaves, magnitude, period, waveLength,
+        // Physics splashes
+        autoPhysicsForce, physicsForceMultiplier, physicsSurfaceRadius,
+        // Performance
+        meshColumns, meshRows, spreadPassCount, idleThreshold,
+      ] = this._getInitProperties();
 
-      // Liquid Physics (0–2)
-      this._tension    = properties[0];
-      this._dampening  = properties[1];
-      this._spread     = properties[2];
+      // Water
+      this._enabled       = !!enabled;
+      this._tension       = tension;
+      this._dampening     = dampening;
+      this._spread        = spread;
+      // Surface displacement cap (px from rest, either direction). 0 = disabled.
+      this._maxWaveHeight = this._clampMaxWaveHeight(maxWaveHeight);
 
-      // Mesh (3–4)
-      this._meshColumns = Math.max(2, Math.round(properties[3]));
-      this._meshRows    = Math.max(2, Math.round(properties[4]));
-
-      // Auto-Waves (5–8)
-      this._autowavesEnabled = !!properties[5];
-      this._waveLength       = properties[6];
-      this._period           = properties[7];
-      this._magnitude        = properties[8];
+      // Auto-waves
+      this._autowavesEnabled = !!autoWaves;
+      this._magnitude        = magnitude;
+      this._period           = period;
+      this._waveLength       = waveLength;
       this._phase            = 0; // accumulated phase for auto-wave
 
-      // Physics Auto-Force (9–11)
-      this._autoPhysicsForce       = !!properties[9];
-      this._physicsForceMultiplier = properties[10];
-      this._physicsSurfaceRadius   = properties[11];
+      // Physics splashes
+      this._autoPhysicsForce       = !!autoPhysicsForce;
+      this._physicsForceMultiplier = physicsForceMultiplier;
+      this._physicsSurfaceRadius   = physicsSurfaceRadius;
 
-      // Performance (12–13)
-      this._idleThreshold   = properties[12];
-      this._spreadPassCount = Math.max(1, Math.min(16, Math.round(properties[13])));
+      // Performance
+      this._meshColumns     = Math.max(2, Math.round(meshColumns));
+      this._meshRows        = Math.max(2, Math.round(meshRows));
+      this._spreadPassCount = Math.max(1, Math.min(16, Math.round(spreadPassCount)));
+      this._idleThreshold   = idleThreshold;
 
       // Simulation state
       this._targetHeight = 0;
@@ -105,10 +136,6 @@ export default function (parentClass) {
       this._fixedSimStepSeconds = DEFAULT_FIXED_SIM_STEP_SECONDS;
       this._maxSimStepsPerTick = DEFAULT_MAX_SIM_STEPS_PER_TICK;
       this._offscreenAutoWaveLightweightModeEnabled = false;
-      this._enabled = !!properties[14];
-
-      // Surface displacement cap (px from rest, either direction). 0 = disabled.
-      this._maxWaveHeight = this._clampMaxWaveHeight(properties[15]);
 
       // Impact context — written before _trigger("OnPhysicsImpact")
       this._impactX     = 0;
@@ -522,6 +549,13 @@ export default function (parentClass) {
       return ((degrees % 360) + 360) % 360;
     }
 
+    // Slope of the surface at world-X `x` in degrees: 0 is flat, positive slopes
+    // down to the right, matching Construct's clockwise angles so it can be fed
+    // straight into "Set angle". Backs the SurfaceAngle expression.
+    _getSurfaceAngle(x) {
+      return (this._getSurfaceNormalRadians(x) * 180) / Math.PI + 90;
+    }
+
     // Inject a vertical impulse into the surface centred on world-X `worldX`,
     // falling off linearly over `surfacePx` pixels to either side. This is the
     // shared core behind both the ApplyForce action and automatic splashes.
@@ -592,6 +626,48 @@ export default function (parentClass) {
       if (this._clampHeightsToMaxWaveHeight()) {
         this._writeAllMeshPoints();
         if (!this._isTicking()) this._setTicking(true);
+      }
+    }
+
+    // ── Combined property setters ───────────────────────────────────────────
+    //
+    // Back the "Set water / wave / performance property" actions. Unknown
+    // properties and non-numeric values are ignored.
+
+    _setWaterProperty(property, value) {
+      const v = +value;
+      if (!Number.isFinite(v)) return;
+
+      switch (resolveCombo(WATER_PROPERTIES, property)) {
+        case "tension":         this._tension = v; break;
+        case "dampening":       this._dampening = v; break;
+        case "spread":          this._spread = v; break;
+        case "max_wave_height": this._setMaxWaveHeight(v); break;
+      }
+    }
+
+    _setWaveProperty(property, value) {
+      const v = +value;
+      if (!Number.isFinite(v)) return;
+
+      switch (resolveCombo(WAVE_PROPERTIES, property)) {
+        case "magnitude":   this._magnitude = v; break;
+        case "period":      this._period = v; break;
+        case "wave_length": this._waveLength = v; break;
+      }
+    }
+
+    _setPerformanceProperty(property, value) {
+      const v = +value;
+      if (!Number.isFinite(v)) return;
+
+      switch (resolveCombo(PERFORMANCE_PROPERTIES, property)) {
+        case "mesh_columns":       this._rebuildMesh(v, this._meshRows); break;
+        case "mesh_rows":          this._rebuildMesh(this._meshColumns, v); break;
+        case "spread_passes":      this._spreadPassCount = Math.max(1, Math.min(16, Math.round(v))); break;
+        case "idle_threshold":     this._idleThreshold = v; break;
+        case "simulation_step":    this._setFixedSimStepSeconds(v); break;
+        case "max_steps_per_tick": this._setMaxSimStepsPerTick(v); break;
       }
     }
 
@@ -801,6 +877,57 @@ export default function (parentClass) {
     _clearInstanceBuoyancyValue(uid, field) {
       const normalizedUid = this._normalizeInstanceUid(uid);
       this._clearBuoyancyMapValue(this._physicsInstanceOverrides, normalizedUid, field);
+    }
+
+    // Object types covered by an ACE "object" parameter: every member when a
+    // family was chosen (splash settings are looked up by the instance's own
+    // object type), otherwise just the object itself.
+    _getSplashObjectTypes(object) {
+      return typeof object?.getAllObjectTypes === "function"
+        ? object.getAllObjectTypes()
+        : [object];
+    }
+
+    // Backs "Set object splash". "all" stores an object-type setting, which also
+    // covers instances created later; "picked" stores one setting per instance.
+    _setObjectSplash(object, property, value, applyTo) {
+      const splashProperty = resolveCombo(SPLASH_PROPERTIES, property);
+      if (!splashProperty) return;
+      const field = splashProperty === "radius" ? "surfaceRadius" : "forceMultiplier";
+
+      if (resolveCombo(APPLY_TO, applyTo) === "picked") {
+        for (const inst of object.getPickedInstances()) {
+          this._setInstanceBuoyancyValue(inst.uid, field, value);
+        }
+        return;
+      }
+
+      for (const objectType of this._getSplashObjectTypes(object)) {
+        this._setObjectTypeBuoyancyValue(objectType, field, value);
+      }
+    }
+
+    // Backs "Reset object splash". "all" also drops the per-instance settings of
+    // that object, so afterwards every instance uses the default splash again.
+    _resetObjectSplash(object, applyTo) {
+      if (resolveCombo(APPLY_TO, applyTo) === "picked") {
+        for (const inst of object.getPickedInstances()) {
+          this._physicsInstanceOverrides.delete(inst.uid);
+        }
+        return;
+      }
+
+      for (const objectType of this._getSplashObjectTypes(object)) {
+        const key = this._normalizeObjectTypeKey(objectType);
+        this._physicsObjectTypeDefaults.delete(key);
+
+        for (const uid of this._physicsInstanceOverrides.keys()) {
+          const inst = this.runtime.getInstanceByUid(uid);
+          if (!inst || this._normalizeObjectTypeKey(this._getObjectTypeNameFromInstance(inst)) === key) {
+            this._physicsInstanceOverrides.delete(uid);
+          }
+        }
+      }
     }
 
     _getBuoyancySettingKey(setting) {
@@ -1026,7 +1153,7 @@ export default function (parentClass) {
         return directPhysics;
       }
 
-      for (const beh of Object.values(behaviors)) {
+      for (const beh of Object.getOwnPropertyNames(behaviors).map((name) => behaviors[name])) {
         if (beh.behaviorType?.name === "Physics") {
           _physicsBehCache.set(uid, beh);
           return beh;
@@ -1076,7 +1203,7 @@ export default function (parentClass) {
     _getDebuggerProperties() {
       return [
         {
-          title: `$${this.behaviorType.name} - Physics`,
+          title: `$${this.behaviorType.name} - Water`,
           properties: [
             { name: "$Tension",   value: this._tension,   onedit: v => { this._tension = +v; } },
             { name: "$Dampening", value: this._dampening, onedit: v => { this._dampening = +v; } },
@@ -1087,40 +1214,40 @@ export default function (parentClass) {
           title: `$${this.behaviorType.name} - Simulation`,
           properties: [
             { name: "$Enabled",      value: this._enabled, onedit: v => { this.enabled = !!v; } },
-            { name: "$Mesh Columns", value: this._meshColumns },
-            { name: "$Mesh Rows",    value: this._meshRows },
-            { name: "$Is Idle",      value: !this._isTicking() },
-            { name: "$Spread Pass Count", value: this._spreadPassCount, onedit: v => { this._spreadPassCount = Math.max(1, Math.min(16, Math.round(+v))); } },
-            { name: "$Max Wave Height", value: this._maxWaveHeight, onedit: v => { this._setMaxWaveHeight(v); } },
+            { name: "$Mesh columns", value: this._meshColumns },
+            { name: "$Mesh rows",    value: this._meshRows },
+            { name: "$Is idle",      value: !this._isTicking() },
+            { name: "$Spread passes", value: this._spreadPassCount, onedit: v => { this._spreadPassCount = Math.max(1, Math.min(16, Math.round(+v))); } },
+            { name: "$Max wave height", value: this._maxWaveHeight, onedit: v => { this._setMaxWaveHeight(v); } },
           ],
         },
         {
-          title: `$${this.behaviorType.name} - Auto-Wave`,
+          title: `$${this.behaviorType.name} - Auto-waves`,
           properties: [
             { name: "$Enabled",     value: this._autowavesEnabled, onedit: v => { this.SetAutoWavesEnabled(!!v); } },
-            { name: "$Wave Length", value: this._waveLength,       onedit: v => { this._waveLength = +v; } },
+            { name: "$Wave length", value: this._waveLength,       onedit: v => { this._waveLength = +v; } },
             { name: "$Period",      value: this._period,           onedit: v => { this._period = +v; } },
             { name: "$Magnitude",   value: this._magnitude,        onedit: v => { this._magnitude = +v; } },
           ],
         },
         {
-          title: `$${this.behaviorType.name} - Physics Force`,
+          title: `$${this.behaviorType.name} - Physics splashes`,
           properties: [
-            { name: "$Auto Physics Force",       value: this._autoPhysicsForce },
-            { name: "$Force Multiplier",         value: this._physicsForceMultiplier, onedit: v => { this._physicsForceMultiplier = +v; } },
-            { name: "$Physics Surface Radius",   value: this._physicsSurfaceRadius,   onedit: v => { this._physicsSurfaceRadius = +v; } },
-            { name: "$Object Type Defaults",     value: this._physicsObjectTypeDefaults.size },
-            { name: "$Instance Overrides",       value: this._physicsInstanceOverrides.size },
-            { name: "$Tracked Count",            value: this._physicsTracked.size },
+            { name: "$Physics splashes",       value: this._autoPhysicsForce },
+            { name: "$Splash strength",         value: this._physicsForceMultiplier, onedit: v => { this._physicsForceMultiplier = +v; } },
+            { name: "$Splash radius",   value: this._physicsSurfaceRadius,   onedit: v => { this._physicsSurfaceRadius = +v; } },
+            { name: "$Objects with own splash",     value: this._physicsObjectTypeDefaults.size },
+            { name: "$Instances with own splash",       value: this._physicsInstanceOverrides.size },
+            { name: "$Physics objects in water",            value: this._physicsTracked.size },
           ],
         },
         {
           title: `$${this.behaviorType.name} - Performance`,
           properties: [
-            { name: "$Idle Threshold", value: this._idleThreshold, onedit: v => { this._idleThreshold = +v; } },
-            { name: "$Fixed Sim Step (s)", value: this._fixedSimStepSeconds, onedit: v => { this._setFixedSimStepSeconds(v); } },
-            { name: "$Max Sim Steps/Tick", value: this._maxSimStepsPerTick, onedit: v => { this._setMaxSimStepsPerTick(v); } },
-            { name: "$Off-screen Auto-Wave Lightweight", value: this._offscreenAutoWaveLightweightModeEnabled, onedit: v => { this._setOffscreenAutoWaveLightweightModeEnabled(v); } },
+            { name: "$Idle threshold", value: this._idleThreshold, onedit: v => { this._idleThreshold = +v; } },
+            { name: "$Simulation step", value: this._fixedSimStepSeconds, onedit: v => { this._setFixedSimStepSeconds(v); } },
+            { name: "$Max simulation steps per tick", value: this._maxSimStepsPerTick, onedit: v => { this._setMaxSimStepsPerTick(v); } },
+            { name: "$Lightweight waves", value: this._offscreenAutoWaveLightweightModeEnabled, onedit: v => { this._setOffscreenAutoWaveLightweightModeEnabled(v); } },
           ],
         },
       ];
